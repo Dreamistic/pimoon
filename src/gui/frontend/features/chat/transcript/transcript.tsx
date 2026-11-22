@@ -10,6 +10,7 @@ import { MessageIdentity, ReplyMetrics } from "../messages/message-meta.tsx";
 import { ReplyItems, useAutoFold } from "./transcript-sections.tsx";
 import { ReplyBreathing, replyTiming } from "./reply-breathing.tsx";
 import { ReplyStatusLabel } from "./reply-status-label.tsx";
+import { ReplyCopyButton } from "./reply-copy-button.tsx";
 import type { TranscriptSource } from "./transcript-items.ts";
 import type { TranscriptReply, TranscriptRow } from "./transcript-replies.ts";
 import { useTranscriptRows } from "./use-transcript-rows.ts";
@@ -103,7 +104,10 @@ const Reply = memo(function Reply({ reply, entryIds }: { reply: TranscriptReply;
 						<span>{outcome}</span>
 						{reply.error && <pre>{reply.error}</pre>}
 					</div>}
-					{reply.identity && <ReplyMetrics {...reply.metrics} speed={lastAnswer?.kind === "text" ? lastAnswer.speed : null} />}
+					{(hasAnswer || reply.identity) && <div className="reply-footer">
+						{hasAnswer && <ReplyCopyButton answer={reply.answer} />}
+						{reply.identity && <ReplyMetrics {...reply.metrics} speed={lastAnswer?.speed ?? null} />}
+					</div>}
 				</Reveal>}
 		</AnimatePresence>
 	</section>;

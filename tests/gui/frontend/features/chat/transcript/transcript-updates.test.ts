@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DisclosureMemoryContext } from "../../../../../../src/gui/frontend/ui/disclosure-memory.ts";
 import { TooltipProvider } from "../../../../../../src/gui/frontend/ui/tooltip.tsx";
 import { GuiQueryContext } from "../../../../../../src/gui/frontend/connection/query-context.ts";
+import { Transcript } from "../../../../../../src/gui/frontend/features/chat/transcript/transcript.tsx";
 import { ReplyItems } from "../../../../../../src/gui/frontend/features/chat/transcript/transcript-sections.tsx";
 import { transcriptReplies } from "../../../../../../src/gui/frontend/features/chat/transcript/transcript-replies.ts";
 import type { TranscriptSource } from "../../../../../../src/gui/frontend/features/chat/transcript/transcript-items.ts";
@@ -42,6 +43,36 @@ beforeEach(() => {
 	vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => setTimeout(() => callback(performance.now()), 0));
 	vi.stubGlobal("cancelAnimationFrame", clearTimeout);
 	memory.clear();
+});
+
+describe("复制回复全文", () => {
+	it("只复制已结束回复的所有正文块，保留 Markdown，并反馈剪贴板写入结果", async () => {
+		const text = "**总结**\n\n- 第一项";
+		const code = "```ts\nconst value = 1;\n```";
+		const final = assistant([
+			{ type: "thinking", thinking: "思考内容" },
+			{ type: "text", text },
+			{ type: "text", text: code },
+		], "stop");
+		const writeText = vi.fn<(value: string) => Promise<void>>()
+			.mockRejectedValueOnce(new Error("剪贴板不可用")).mockResolvedValue(undefined);
+		vi.stubGlobal("navigator", { clipboard: { writeText } });
+		const renderTranscript = (value: TranscriptSource) => renderRoot(createElement(GuiQueryContext, { value: query },
+			createElement(TooltipProvider, null, createElement(DisclosureMemoryContext, { value: memory },
+				createElement(Transcript, { source: value, clear: () => {} })))));
+		const selector = '.reply-footer button[aria-label="复制回复全文"]';
+		await renderTranscript(source({ messages: [user, completed, result] }));
+		expect(document.querySelector(selector)).toBeNull();
+		await renderTranscript(source({ messages: [user, completed, result], streaming: true, streamingMessage: final }));
+		expect(document.querySelector(selector)).toBeNull();
+		await renderTranscript(source({ messages: [user, completed, result, final] }));
+		const status = () => document.querySelector('.reply-footer [role="status"]')?.textContent;
+		await act(async () => button(selector).click());
+		expect(status()).toBe("复制失败");
+		await act(async () => button(selector).click());
+		expect(status()).toBe("已复制");
+		expect(writeText.mock.calls).toEqual([[`${text}\n\n${code}`], [`${text}\n\n${code}`]]);
+	});
 });
 
 describe("当前轮次中的稳定内容", () => {
