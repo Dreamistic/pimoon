@@ -1,5 +1,11 @@
 # pimoon 0.1.0 本机验证
 
+## CodeAct 移除 Rust 路由器（2026-11-22）
+
+- 源码 `2904b63`：Windows x64 环境通过全项目 TypeScript 检查，105 项 Node 运行时测试、19 项 SDK 集成测试通过。覆盖会话隔离、取消后重建、审批与进程回收，以及宿主被强退时正在执行的 Python worker 退出。
+- 在已有依赖环境中，`bun scripts/build.mjs desktop --dir --output <新目录>` 成功；应用资源含 `worker.py`，不含旧的 `pimoon-runtime.exe`。这是桌面应用目录构建验证，不是安装器或全新系统验收。
+- 本次未替换正式桌面版，也未在 macOS 或 Linux 上验收启动和执行。下列旧记录中的 Rust 测试、工具链及二进制对应当时版本。
+
 ## Claude Code 风格记忆（2026-11-08）
 
 - 统一为 `user / feedback / project / reference` 与 `metadata.type`，明确各类保存时机、原因/适用条件、查重和使用前验证；不引入额外总结模型或专用 CRUD 工具。

@@ -40,7 +40,7 @@ bun run build:desktop
 .\dist\pimoon\pimoon.exe
 ```
 
-构建依次执行 前后端资源构建、Electron 目录封装。直接依赖固定版本，`bun.lock` 锁定传递依赖。不要删除锁文件再安装 `latest`。
+Windows x64 构建先生成前后端资源，再封装 Electron 目录。CodeAct 由 Node 后端直接管理 Python worker；从源码构建不再需要 Cargo、rustc 或单独编译执行器。直接依赖固定版本，`bun.lock` 锁定传递依赖。不要删除锁文件再安装 `latest`。
 
 `dist/pimoon` 必须是新目录，封装拒绝覆盖已有成品。再次构建请退出旧应用并移走旧目录，或指定独立输出：
 

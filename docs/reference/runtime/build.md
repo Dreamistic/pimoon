@@ -17,6 +17,8 @@ Windows x64 保留便携目录流程；其他桌面主机由 `bun run build:desk
 
 桌面产物内置 Electron、前后端、Python worker、PDF/WASM 资源和当前平台原生模块。Node 后端直接管理独立 Python 会话，不需要 Cargo 或平台专用路由程序。运行需安装 Python 3.12+，可用 `PIMOON_PYTHON` 指定解释器绝对路径，否则在 PATH 中查找；Git、语言服务器和其他程序取决于具体任务。
 
+同一会话复用一个 worker 的 Python 内存。取消执行或 worker 异常退出后，下一次执行启动新进程，不恢复变量；此前完成的文件写入不会回滚。审批和工具调用仍由宿主处理。
+
 配置与缓存只使用 `PIMOON_HOME`（默认 `%APPDATA%/pimoon`）。构建只收集仓库默认配置和明确的依赖资源，不打包用户认证、会话或本地运行数据。
 
 ## 验证与分发
