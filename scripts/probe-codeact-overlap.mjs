@@ -44,10 +44,8 @@ const resources = path.join(base, "resources");
 await fs.mkdir(path.join(resources, "pimoon"), { recursive: true });
 for (const file of ["worker.py","process_api.py","parallel.py", "execution.py", "feedback.py", "observations.py", "worker_hooks.py"])
     await fs.copyFile(path.join(root, "src/pimoon", file), path.join(resources, "pimoon", file));
-await fs.copyFile(path.join(root, "assets/runtime/pimoon-runtime.exe"), path.join(resources, "pimoon/pimoon-runtime.exe"));
 process.env.PIMOON_RESOURCE_DIR = resources;
 const { Runtime } = await import("../src/pimoon/runtime.mjs");
-const { once } = await import("node:events");
 const results = [];
 try {
     for (let round = 0; round < 3; round++) for (const mode of (round % 2 ? ["overlap", "serial"] : ["serial", "overlap"])) {
@@ -57,7 +55,7 @@ try {
         // 0 秒衡量短任务，2 秒仅是可控延迟夹具，不冒充真实工具延迟。
         const delay = round === 0 ? 0 : 2;
         const code = `import json, time\nfrom pathlib import Path\nrows = json.loads(Path("input.json").read_text(encoding="utf-8"))\ntime.sleep(${delay})\nresult = {"count": len(rows), "total": sum(rows)}\nPath("summary.json").write_text(json.dumps(result), encoding="utf-8")\nresult\n`;
-        const python = new Runtime({ cwd, tools: [], observe: false, transport: "rust", timeoutMs: 10000 });
+        const python = new Runtime({ cwd, tools: [], observe: false, timeoutMs: 10000 });
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 60000);
         try {
@@ -95,12 +93,7 @@ try {
             console.log(JSON.stringify({ ...row, usage: undefined, totalTokens: row.usage?.totalTokens }));
         } finally {
             clearTimeout(timer);
-            if (python.child.exitCode === null && python.child.signalCode === null) {
-                const exited = once(python.child, "exit");
-                python.close();
-                python.child.ref();
-                await exited;
-            }
+            python.close();
         }
     }
 } finally {

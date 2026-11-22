@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { once } from 'node:events';
 import { Runtime } from '../../src/pimoon/runtime.mjs';
 import { runProcess } from '../../src/pimoon/codeact/process.ts';
 
@@ -11,12 +10,11 @@ await fs.mkdir(base,{recursive:true});
 const resources=await fs.mkdtemp(path.join(base,'resources-'));
 await fs.mkdir(path.join(resources,'pimoon'));
 for(const file of ['worker.py','process_api.py','parallel.py','execution.py','feedback.py','observations.py','worker_hooks.py']) await fs.copyFile(path.join('src/pimoon',file),path.join(resources,'pimoon',file));
-await fs.copyFile('assets/runtime/pimoon-runtime.exe',path.join(resources,'pimoon/pimoon-runtime.exe'));
 process.env.PIMOON_RESOURCE_DIR=resources;
 const tool={name:'process_run',parameters:{type:'object',properties:{argv:{type:'array',items:{type:'string'}},timeout:{type:'number'},check:{type:'boolean'}}},outputSchema:{type:'object'}};
-async function fixture(run,timeoutMs=7000,transport='rust'){
+async function fixture(run,timeoutMs=7000){
  const cwd=await fs.mkdtemp(path.join(base,'case-'));
- const runtime=new Runtime({transport,cwd,tools:[tool],observe:false,timeoutMs});
+ const runtime=new Runtime({cwd,tools:[tool],observe:false,timeoutMs});
  const calls=[];
  const context={tools:[tool],executeTool:async(_name,input,{signal})=>{
   calls.push(input);
@@ -25,7 +23,7 @@ async function fixture(run,timeoutMs=7000,transport='rust'){
   return{isError,result:{content:[{type:'text',text:JSON.stringify(result)}],...(isError?{}:{structuredContent:result})}};
  }};
  try{await runtime.ready;await run({runtime,cwd,context,calls});}
- finally{const exited=once(runtime.child,'exit');runtime.close();await exited;}
+ finally{runtime.close();}
 }
 const job=(code,extra={})=>({argv:[process.execPath,'-e',code],...extra});
 const parallelCode=(commands, policy='raise')=>`parallel([(subprocess.run,kw) for kw in json.loads(${JSON.stringify(JSON.stringify(commands.map(command=>({args:job(command).argv,capture_output:true,text:true,check:true}))))})],errors=${JSON.stringify(policy)})`;
@@ -51,7 +49,7 @@ for(const policy of ['raise','collect'])test(`进程非零退出在宿主停止�
  assert.equal((await runtime.run('assert rows[2].get("skipped",False)=='+(policy==='raise'?'True':'False'),context)).isError,false);
 }));
 
-for(const transport of ['direct','rust'])test(`同一 parallel 混合原文读取和进程，别名复用仍受禁用检查 ${transport}`,()=>fixture(async({runtime,context,calls})=>{
+test(`同一 parallel 混合原文读取和进程，别名复用仍受禁用检查`,()=>fixture(async({runtime,context,calls})=>{
  // 传输由 fixture 参数控制；两个 callable 共用同一调度通道。
  const readTool={name:'read',parameters:{type:'object',properties:{path:{type:'string'}}}};
  const mixed={tools:[tool,readTool],executeTool:async(name,args,options)=>name==='read'?{isError:false,result:{content:[{type:'text',text:'{"answer":42}'}]}}:context.executeTool(name,args,options)};
@@ -59,7 +57,7 @@ for(const transport of ['direct','rust'])test(`同一 parallel 混合原文读�
  const result=await runtime.run(`alias=subprocess.run\nsource,checked=parallel([(read,{"path":"config.json"}),(alias,{"args":${argv},"check":True,"capture_output":True,"text":True})])\nassert json.loads(source)["answer"]==42 and checked.stdout.strip()=="ok"`,mixed);
  assert.equal(result.isError,false,result.content[0].text);assert.equal(result.details.metrics.batch_jobs,2);
  const disabled=await runtime.run(`parallel([(alias,{"args":${argv}})])`,{...mixed,tools:[readTool]});assert.equal(disabled.isError,true);assert.equal(calls.length,1);
-},7000,transport));
+},7000));
 
 test('并发进程保留 env 替换、cwd、反馈和 UTF-8，启动失败可收集',()=>fixture(async({runtime,cwd,context})=>{
  await fs.mkdir(path.join(cwd,'nested'));
@@ -161,7 +159,7 @@ test('进程输出截断有明确标记，不把已完成进程误报为未执�
  assert.equal(result.isError,false,result.content[0].text);assert.match(result.content[0].text,/65536/);
 }));
 
-for(const transport of ['direct','rust'])test(`encoding 覆盖和本地代码页检测经过真实桥接 ${transport}`,()=>fixture(async({runtime,context,calls})=>{
+test(`encoding 覆盖和本地代码页检测经过真实桥接`,()=>fixture(async({runtime,context,calls})=>{
  const legacy=JSON.stringify(job('process.stdout.write(Buffer.from([0xd6,0xd0,0xce,0xc4]));process.stderr.write(Buffer.from([0xb4,0xed,0xce,0xf3]))').argv);
  const result=await runtime.run(`r=subprocess.run(${legacy},capture_output=True,encoding="cp936")\nassert r.stdout=="中文"\nassert r.stderr=="错误"`,context);
  assert.equal(result.isError,false,result.content[0].text);
@@ -172,7 +170,7 @@ for(const transport of ['direct','rust'])test(`encoding 覆盖和本地代码页
   assert.equal(native.isError,false,native.content[0].text);
   assert.ok(calls[1].fallback_encoding);
  }
-},7000,transport));
+},7000));
 
 test('串行解码失败可捕获原始字节，不重复进程副作用且保留 Python 状态',()=>fixture(async({runtime,cwd,context,calls})=>{
  const args=JSON.stringify(job('require("node:fs").appendFileSync("once","x");process.stdout.write(Buffer.from([0x81]));console.error("ok");process.exitCode=3').argv);

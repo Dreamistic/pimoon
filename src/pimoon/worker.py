@@ -24,7 +24,8 @@ from pathlib import Path
 import struct
 import sys
 from time import perf_counter
-from threading import get_ident
+from queue import Queue
+from threading import Thread, get_ident
 import traceback
 import types
 from observations import Observations
@@ -46,7 +47,7 @@ SESSION = REQUEST = 0
 EXECUTION_THREAD = get_ident()
 
 
-def receive():
+def read_frame():
     header = INPUT.read(HEADER.size)
     if not header:
         return None
@@ -59,6 +60,22 @@ def receive():
     if len(data) != size:
         raise EOFError('incomplete payload')
     return op, session, request, data
+
+
+# 独立读管道：宿主强退时，即使主线程正在执行而没有等下一帧也会退出。
+inbox = Queue(maxsize=2)
+
+
+def pump():
+    try:
+        while (frame := read_frame()) is not None:
+            inbox.put(frame)
+    finally:
+        os._exit(0)
+
+
+Thread(target=pump, daemon=True).start()
+receive = inbox.get
 
 
 def send(op, value, raw=False):

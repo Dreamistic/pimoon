@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -6,17 +7,16 @@ import {once} from 'node:events';
 const base=path.resolve('.tmp/tests/pimoon-runtime');await fs.mkdir(base,{recursive:true});
 const resources=await fs.mkdtemp(path.join(base,'resources-'));await fs.mkdir(path.join(resources,'pimoon'));
 for(const file of ['worker.py','process_api.py','parallel.py','execution.py','feedback.py','observations.py','worker_hooks.py'])await fs.copyFile(path.join('src/pimoon',file),path.join(resources,'pimoon',file));
-await fs.copyFile('assets/runtime/pimoon-runtime.exe',path.join(resources,'pimoon/pimoon-runtime.exe'));
 process.env.PIMOON_RESOURCE_DIR=resources;
 const {Runtime,Decoder}=await import('../../src/pimoon/runtime.mjs');
-async function runTest(fn,tools=[],observe=true,options={}){const cwd=await fs.mkdtemp(path.join(base,'case-'));const runtime=new Runtime({cwd,tools,observe,...options});try{await runtime.ready;await fn(runtime,cwd);}finally{const exit=once(runtime.child,'exit');runtime.close();await exit;}}
+async function runTest(fn,tools=[],observe=true,options={}){const cwd=await fs.mkdtemp(path.join(base,'case-'));const runtime=new Runtime({cwd,tools,observe,...options});try{await runtime.ready;await fn(runtime,cwd);}finally{runtime.close();}}
 test('同一行多断言只标出失败语句',()=>runTest(async runtime=>{
  const result=await runtime.run('label="中文"; assert label; assert not label; print("unexpected")',context);
  assert.equal(result.isError,true);assert.match(result.content[0].text,/UTF-8 byte column \d+: (?:assert )?not label/);
 }));
 const context={tools:[],executeTool:async()=>{throw Error('unexpected tool');}};
 
-for(const transport of ['rust','direct'])test(`${transport}: Python 可新建外部文件，覆盖和破坏性操作走受控入口，凭据保护保留`,async()=>{
+test(`Python 可新建外部文件，覆盖和破坏性操作走受控入口，凭据保护保留`,async()=>{
  const outside=await fs.mkdtemp(path.join(base,'external-'));
  const protectedDir=path.join(outside,'credentials');await fs.mkdir(protectedDir);
  await fs.writeFile(path.join(protectedDir,'secret.txt'),'SYNTHETIC_SECRET');
@@ -57,7 +57,7 @@ print(total(rows))`;
   assert.equal(await fs.readFile(path.join(outside,'events.jsonl'),'utf8'),' {"value":20}\n{"value":22}\n');
   const write=await runtime.run('Path("summary.json").write_text(json.dumps({"total":total(rows)}))',context);assert.equal(write.isError,false,write.content[0].text);
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(cwd,'summary.json'),'utf8')),{total:42});
- },[],false,{transport,protectedPaths:[protectedDir]});
+ },[],false,{protectedPaths:[protectedDir]});
 });
 
 test('连续调用无需 print：自动预览前项、完整展示末项，所有调用只执行一次',async()=>{
@@ -298,16 +298,16 @@ test('Python 意外退出后标记内存丢失，下一次调用重新初始化'
 test('预热尚未完成即可幂等关闭，不留下可用内存状态',async()=>{
  const cwd=await fs.mkdtemp(path.join(base,'early-close-'));
  const runtime=new Runtime({cwd,tools:[],observe:false});
- const exit=once(runtime.child,'exit');
+ const exit=once(runtime.sessions.get(1).child,'exit');
  runtime.close();runtime.close();
  await assert.rejects(runtime.ready,/closed/);await exit;
  assert.equal(runtime.dead,true);assert.equal(runtime.hasState,false);
 });
 
-test('等待预热时取消关闭监督器管道，不强杀仍持有 Python 的父进程',async()=>{
+test('等待预热时取消并回收 Python',async()=>{
  const cwd=await fs.mkdtemp(path.join(base,'startup-cancel-'));
  const runtime=new Runtime({cwd,tools:[],observe:false}), controller=new AbortController();
- const exit=once(runtime.child,'exit');
+ const exit=once(runtime.sessions.get(1).child,'exit');
  const pending=runtime.run('print("unreachable")',context,controller.signal);
  const rejected=assert.rejects(pending,/cancel/i);
  controller.abort();await rejected;await exit;
@@ -367,7 +367,7 @@ test('展示截断与保留丢失分别记录，筛选行数与回读错误可�
 
 test('超时与 worker 崩溃各有终态，重建事件明确不恢复内存',()=>runTest(async runtime=>{
  const events=[],observe=(type,fields)=>events.push({type,...fields});
- await assert.rejects(runtime.run('while True: pass',context,undefined,1,observe),/cancel/i);
+ await assert.rejects(runtime.run('while True: pass',context,undefined,1,observe),/timeout/i);
  assert.equal(runtime.lastMetrics.outcome,'timeout');assert.equal(runtime.lastMetrics.metrics_complete,false);
  assert.equal(events.find(event=>event.type==='runtime_state_lost').reason,'timeout');
  const recovered=await runtime.run('print("fresh")',context,undefined,1,observe);
@@ -390,7 +390,7 @@ test('已取消的执行不误报成功，观测器失败不改变业务结果',
  assert.doesNotMatch(JSON.stringify(failed.details.metrics),/PRIVATE_ERROR/);
 },[],false));
 
-for(const transport of ['direct','rust'])test(`${transport}: 常用库在预热就绪前绑定，无需 import，权限不扩大`,()=>runTest(async runtime=>{
+test(`常用库在预热就绪前绑定，无需 import，权限不扩大`,()=>runTest(async runtime=>{
  const {pythonPreloads}=await import('../../src/pimoon/codeact/preloads.ts');
  assert.deepEqual(runtime.workerInfo.preloaded,Array.from(pythonPreloads));
  assert.equal(runtime.hasState,false);
@@ -400,10 +400,31 @@ for(const transport of ['direct','rust'])test(`${transport}: 常用库在预热�
  assert.equal(denied.isError,true);assert.match(denied.content[0].text,/not enabled/);
  const original=await runtime.run('Path("kept.txt").write_text("kept")',context);assert.equal(original.isError,false);
  const overwrite=await runtime.run('Path("kept.txt").write_text("bad")',context);assert.equal(overwrite.isError,true);assert.match(overwrite.content[0].text,/existing files require/);
-},[],false,{transport}));
+},[],false,{}));
 test('同名工具通过 functions 调用，不覆盖预载库；停用后库仍可用',()=>runTest(async runtime=>{
  const moduleTool={name:'os',parameters:{type:'object',properties:{}}};
  const result=await runtime.run('assert os.path.basename("a.txt")=="a.txt"\nassert functions.os()=="tool-result"',{tools:[moduleTool],executeTool:async()=>({isError:false,result:{content:[{type:'text',text:'tool-result'}]}})});
  assert.equal(result.isError,false,result.content[0].text);
  const disabled=await runtime.run('assert os.path.basename("a.txt")=="a.txt"\nassert not hasattr(functions,"os")',context);assert.equal(disabled.isError,false,disabled.content[0].text);
 },[],false));
+
+
+test('同一控制器的四个 worker 独立，超过上限不破坏已有会话',()=>runTest(async runtime=>{
+ for(let id=1;id<=4;id++)assert.equal((await runtime.run(`v=${id}`,context,undefined,id)).isError,false);
+ await assert.rejects(runtime.run('pass',context,undefined,5),/four-session/);
+ for(let id=1;id<=4;id++)assert.equal((await runtime.run(`assert v==${id}`,context,undefined,id)).isError,false);
+}));
+
+test('宿主被强制终止，正在执行的 worker 也退出',async()=>{
+ const cwd=await fs.mkdtemp(path.join(base,'orphan-'));
+ const source=`import {Runtime} from ${JSON.stringify(new URL('../../src/pimoon/runtime.mjs',import.meta.url).href)};
+ const rt=new Runtime({cwd:process.cwd(),tools:[]});await rt.run('Path("pid").write_text(str(os.getpid()))\\nwhile True: pass',{tools:[]});`;
+ const host=spawn(process.execPath,['--input-type=module','-e',source],{cwd,stdio:'ignore',windowsHide:true});
+ let pid;
+ try{
+  for(let n=0;n<200&&!pid;n++){pid=Number(await fs.readFile(path.join(cwd,'pid'),'utf8').catch(()=>''));if(!pid)await new Promise(r=>setTimeout(r,25));}
+  assert.ok(pid,'worker started');const exit=once(host,'exit');host.kill('SIGKILL');await exit;
+  for(let n=0;n<200;n++){try{process.kill(pid,0);}catch(error){if(error.code==='ESRCH')return;throw error;}await new Promise(r=>setTimeout(r,25));}
+  assert.fail('worker survived host');
+ }finally{if(host.exitCode===null&&host.signalCode===null)host.kill('SIGKILL');}
+});

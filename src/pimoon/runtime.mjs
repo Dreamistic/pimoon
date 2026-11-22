@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { WorkerChannel } from './worker-channel.mjs';
 import { scheduleJobs, processFailure, PROCESS_CONCURRENCY } from './scheduler.mjs';
 import { SchedulingTrace } from './scheduling.ts';
 import { isProcessResult } from './codeact/process.ts';
@@ -11,102 +11,52 @@ import { DEFAULT_PROCESS_TIMEOUT_SECONDS, limitProcessTimeout } from './codeact/
 export const OP = { INIT:1, EXEC:2, REPLY:3, CANCEL:4, CLOSE:5, PING:6,
   READY:101, DONE:102, CALL:103, PONG:108, ERROR:109, METRICS:110 };
 const MAX_FRAME=20*1024*1024;
-const ROOT=fileURLToPath(new URL('../../assets',import.meta.url));
+const SOURCE_WORKER=fileURLToPath(new URL('./worker.py',import.meta.url));
 
-export class Decoder {
-  constructor(emit){this.emit=emit;this.header=Buffer.alloc(17);this.used=0;this.data=null;this.offset=0;}
-  push(chunk){
-    let offset=0;
-    while(offset<chunk.length){
-      if(!this.data){
-        const n=Math.min(17-this.used,chunk.length-offset);
-        chunk.copy(this.header,this.used,offset,offset+n);this.used+=n;offset+=n;
-        if(this.used<17)continue;
-        if(this.header.toString('ascii',0,4)!=='CA02')throw Error('Invalid protocol magic');
-        const size=this.header.readUInt32LE(13);
-        if(size>MAX_FRAME)throw Error('Frame exceeds 20 MiB');
-        this.frame={op:this.header[4],session:this.header.readUInt32LE(5),request:this.header.readUInt32LE(9)};
-        this.data=Buffer.allocUnsafe(size);this.offset=0;
-      }
-      const n=Math.min(this.data.length-this.offset,chunk.length-offset);
-      chunk.copy(this.data,this.offset,offset,offset+n);this.offset+=n;offset+=n;
-      if(this.offset===this.data.length){
-        const frame={...this.frame,data:this.data};this.data=null;this.used=0;this.emit(frame);
-      }
-    }
-  }
-}
-
+export { Decoder } from './worker-channel.mjs';
 export class Runtime {
-  constructor({transport='rust',observe=false,cwd,tools,timeoutMs=45000,protectedPaths=[]}){
-    this.transport=transport;this.observe=observe;this.cwd=cwd;this.tools=tools;this.timeoutMs=timeoutMs;
+  constructor({observe=false,cwd,tools,timeoutMs=45000,protectedPaths=[]}){
+    this.observe=observe;this.cwd=cwd;this.tools=tools;this.timeoutMs=timeoutMs;
     this.protectedPaths=protectedPaths;
-    this.queue=[];this.waiters=[];this.request=0;this.sessions=new Set();this.statefulSessions=new Set();this.dead=false;this.closed=false;
-    const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(PATH|SYSTEMROOT|WINDIR|TEMP|TMP|PATHEXT|PIMOON_HOME|HOME|USERPROFILE|APPDATA|LOCALAPPDATA)$/i.test(k)));
-    const resources=process.env.PIMOON_RESOURCE_DIR || ROOT;
-    const worker=path.join(resources,'pimoon','worker.py');
-    const binary=path.join(resources,'pimoon/pimoon-runtime'+(process.platform==='win32'?'.exe':''));
-    this.child=transport==='rust'?spawn(binary,[cwd,worker,'python'],{cwd,env,stdio:['pipe','pipe','pipe'],windowsHide:true}):
-      spawn('python',['-X','utf8','-B',worker],{cwd,env,stdio:['pipe','pipe','pipe'],windowsHide:true});
-    this.stderr='';
-    const decoder=new Decoder(frame=>{const waiter=this.waiters.shift();if(waiter)waiter.resolve(frame);else this.queue.push(frame);});
-    this.child.stdout.on('data',chunk=>{try{decoder.push(chunk);}catch(error){this.fail(error);this.close();}});
-    this.child.stderr.on('data',chunk=>{this.stderr=(this.stderr+chunk.toString()).slice(-2000);});
-    this.child.on('error',error=>this.fail(error));
-    this.child.stdin.on('error',error=>this.fail(error));
-    this.child.on('exit',()=>this.fail(Error('Runtime exited: '+this.stderr)));
-    // 父进程关闭管道后，Rust 监督器释放其 Python 子进程。
-    const startupTimeout=setTimeout(()=>{this.fail(Error('Runtime startup timed out'));this.close();},10000);
+    this.request=0;this.sessions=new Map();this.statefulSessions=new Set();this.dead=false;
+    this.worker=process.env.PIMOON_RESOURCE_DIR ? path.join(process.env.PIMOON_RESOURCE_DIR,'pimoon','worker.py') : SOURCE_WORKER;
+    const startupTimeout=setTimeout(()=>{this.close(Error('Runtime startup timed out'));},10000);
     startupTimeout.unref();
-    this.ready=this.createSession(1).finally(()=>{clearTimeout(startupTimeout);if(!this.busy)this.refs(false);});
+    this.ready=this.createSession(1).catch(error=>{this.close(error);throw error;}).finally(()=>{clearTimeout(startupTimeout);if(!this.busy)this.refs(false);});
     // 后台预热允许无人等待；保留 ready 的拒绝状态供实际调用处理。
     void this.ready.catch(()=>{});
   }
   get hasState(){return !this.dead && this.statefulSessions.size > 0;}
-  fail(error){this.dead=true;for(const waiter of this.waiters.splice(0))waiter.reject(error);}
-  send(op,session,request,data=Buffer.alloc(0)){
-    if(typeof data==='string')data=Buffer.from(data,'utf8');
-    if(data.length>MAX_FRAME)throw Error('Frame too large');
-    const header=Buffer.alloc(17);header.write('CA02');header[4]=op;
-    header.writeUInt32LE(session,5);header.writeUInt32LE(request,9);header.writeUInt32LE(data.length,13);
-    this.child.stdin.cork();this.child.stdin.write(header);this.child.stdin.write(data);this.child.stdin.uncork();
-  }
-  next(){
-    if(this.queue.length)return Promise.resolve(this.queue.shift());
-    if(this.dead)return Promise.reject(Error('Runtime unavailable; state lost'));
-    return new Promise((resolve,reject)=>this.waiters.push({resolve,reject}));
-  }
-  refs(enabled){for(const item of [this.child,this.child.stdin,this.child.stdout,this.child.stderr])enabled?item.ref?.():item.unref?.();}
+  refs(enabled){for(const worker of this.sessions.values())worker.refs(enabled);}
   async createSession(session){
-    const request=++this.request;
-    this.send(OP.INIT,session,request,JSON.stringify({observe:this.observe,protected_paths:this.protectedPaths,tools:this.tools.map(t=>({name:t.name,parameters:t.parameters}))}));
-    const frame=await this.next();
-    if(this.dead||frame.op!==OP.READY)throw Error(frame.data.toString()||'Runtime unavailable');
-    this.sessions.add(session);this.workerInfo=JSON.parse(frame.data);
+    if(this.sessions.size>=4)throw Error('four-session limit reached');
+    const worker=new WorkerChannel(this.cwd,this.worker,()=>{
+      if(this.sessions.get(session)!==worker)return;
+      this.sessions.delete(session);this.statefulSessions.delete(session);
+    });
+    this.sessions.set(session,worker);
+    try{
+      const request=++this.request;
+      worker.send(OP.INIT,session,request,JSON.stringify({observe:this.observe,protected_paths:this.protectedPaths,tools:this.tools.map(t=>({name:t.name,parameters:t.parameters}))}));
+      const frame=await worker.next();
+      if(frame.op!==OP.READY||frame.session!==session||frame.request!==request)throw Error('Invalid worker handshake');
+      this.workerInfo=worker.info=JSON.parse(frame.data);
+    }catch(error){worker.stop(error);throw error;}
   }
-  close(){
-    if(this.closed)return;
-    this.closed=true;
-    if(!this.dead)this.send(OP.CLOSE,0,++this.request);
-    this.child.stdin.end();
-    this.fail(Error('Runtime closed; Python state lost'));
-    this.refs(false);
-  }
-  async ping(){
-    await this.ready;this.refs(true);
-    try{const request=++this.request;this.send(OP.PING,0,request,'ping');const frame=await this.next();if(frame.op!==OP.PONG)throw Error('Bad ping');}
-    finally{this.refs(false);}
+  close(error=Error('Runtime closed; Python state lost')){
+    this.dead=true;this.activeTools?.abort();
+    for(const worker of this.sessions.values())worker.stop(error);
   }
   async run(code,context,signal,session=1,onEvent=()=>{},onScheduling=()=>{}){
     if(this.busy)throw Error('Host is busy; concurrent calls require separate host controllers');
     this.lastMetrics={execution_metrics_version:1,outcome:this.dead?'runtime_crash':'runtime_error',metrics_complete:false,
-      state_reused:this.hasState,state_lost:false,runtime_reinitialized:false};
+      state_reused:this.statefulSessions.has(session),state_lost:false,runtime_reinitialized:false};
     if(this.dead)throw Error('Runtime unavailable; state lost');
     this.busy=true;this.refs(true);
     const scheduling=new SchedulingTrace(onScheduling);this.lastScheduling=scheduling.snapshot();
     const emit=(type,fields)=>{try{onEvent(type,fields);}catch{/* 遥测不能改变执行结果。 */}};
     const start=performance.now();let request,stopReason;const attachments=[],callCounts=new Map();
-    const toolController=new AbortController();
+    const toolController=this.activeTools=new AbortController();
     let internalCalls=0,internalFailures=0,internalOutputChars=0,batches=0,batchJobs=0,batchCompleted=0,batchFailures=0,batchPeak=0,stateLossObserved=false;
     const stateLost=(reason)=>{
       if(stateLossObserved)return;
@@ -118,10 +68,9 @@ export class Runtime {
       stopReason=reason;
       toolController.abort();
       stateLost(reason);
-      if(this.transport==='rust'){
-        if(request){this.send(OP.CANCEL,session,request);this.sessions.delete(session);this.statefulSessions.delete(session);}
-        else{this.fail(Error('cancelled during startup; Python state lost'));this.close();}
-      }else{this.child.kill();this.fail(Error('cancelled; Python state lost; completed writes NOT rolled back'));}
+      const error=Error(reason+'; Python state lost; completed writes NOT rolled back');
+      if(!request && !this.workerInfo)this.close(error);
+      else this.sessions.get(session)?.stop(error);
     };
     const cancel=()=>abort('cancelled');
     signal?.addEventListener('abort',cancel,{once:true});
@@ -143,7 +92,19 @@ export class Runtime {
         const stopped=new Promise((_,reject)=>{interrupt=()=>reject(Error('Cancelled'));});
         hostSignal.addEventListener('abort',interrupt,{once:true});
         let outcome;
-        try{outcome=await Promise.race([stopped,context.executeTool(name,input,{signal:hostSignal})]);}
+        try{
+          const task=context.executeTool(name,input,{signal:hostSignal});
+          try{outcome=await Promise.race([stopped,task]);}
+          catch(error){
+            // 进程树回收是异步的；给宿主一个有界的收尾窗口，不能无限等待审批。
+            if(name==='process_run'&&hostSignal.aborted){
+              let timer;
+              try{await Promise.race([Promise.resolve(task).catch(()=>{}),new Promise(resolve=>{timer=setTimeout(resolve,2000);})]);}
+              finally{clearTimeout(timer);}
+            }
+            throw error;
+          }
+        }
         finally{hostSignal.removeEventListener('abort',interrupt);}
         toolId=outcome.toolCall?.id;
         const content=outcome.result.content||[];
@@ -188,23 +149,23 @@ export class Runtime {
         this.lastMetrics.runtime_reinitialized=true;this.lastMetrics.state_reused=false;
         emit('runtime_reinitialized',{previous_python_pid:previous,python_pid:this.workerInfo?.pid,python_version:this.workerInfo?.python_version,startup_ms:performance.now()-started,state_restored:false});
       }
-      request=++this.request;this.send(OP.EXEC,session,request,JSON.stringify({code,tools:context.tools.map(t=>({name:t.name,parameters:t.parameters}))}));this.statefulSessions.add(session);
+      const worker=this.sessions.get(session);this.workerInfo=worker.info;
+      request=++this.request;worker.send(OP.EXEC,session,request,JSON.stringify({code,tools:context.tools.map(t=>({name:t.name,parameters:t.parameters}))}));this.statefulSessions.add(session);
       while(true){
-        const frame=await this.next();
+        const frame=await worker.next();
         if(frame.request!==request||frame.session!==session)continue; // 忽略取消后残留的旧帧。
         if(frame.op===OP.ERROR){
           this.sessions.delete(session);this.statefulSessions.delete(session);
           if(!stopReason)stateLost(/worker exited/i.test(frame.data.toString())?'worker_exit':'runtime_error');
           throw Error(frame.data.toString());
         }
-        if(frame.op===OP.METRICS){Object.assign(this.lastMetrics,JSON.parse(frame.data));continue;}
         if(frame.op===OP.DONE){
           const result=JSON.parse(frame.data);
           const summary=!result.output&&internalCalls?'\ncalls: '+[...callCounts].map(([name,count])=>`${name}=${count.calls}${count.errors?`(errors=${count.errors})`:''}`).join(' '):'';
           const text=`${result.ok?(result.tool_failures.length?'partial_failure':'ok'):'error'}${result.output?'\n'+result.output:summary}${result.error?'\n'+result.error:''}${result.tool_failures.length?'\ntool_failures: '+JSON.stringify(result.tool_failures):''}${!result.output_complete?'\nOutput retention incomplete.':''}`;
           Object.assign(this.lastMetrics,result.metrics,{ok:result.ok,outcome:result.ok?(result.tool_failures.length?'tool_partial_failure':'success'):'python_error',metrics_complete:true,
             output_complete:result.output_complete,output_chars:result.output_chars,model_returned_text_chars:text.length+attachments.filter(c=>c.type==='text').reduce((sum,c)=>sum+c.text.length,0),tool_failure_count:result.tool_failures.length});
-          return {content:[{type:'text',text},...attachments],isError:!result.ok,details:{runtime:this.transport,metrics:this.lastMetrics,scheduling:this.lastScheduling=scheduling.finish(false)}};
+          return {content:[{type:'text',text},...attachments],isError:!result.ok,details:{runtime:'python',metrics:this.lastMetrics,scheduling:this.lastScheduling=scheduling.finish(false)}};
         }
         if(frame.op!==OP.CALL)throw Error('Unexpected runtime frame');
         const message=JSON.parse(frame.data);
@@ -238,12 +199,12 @@ export class Runtime {
           if(!stopReason){
             const reply=JSON.stringify({ok:true,value});
             if(Buffer.byteLength(reply)>MAX_FRAME)throw Object.assign(Error('Tool reply exceeds 20 MiB; request less content or smaller read groups. Completed calls were not rolled back.'),{code:'RESULT_TOO_LARGE'});
-            this.send(OP.REPLY,session,request,reply);
+            worker.send(OP.REPLY,session,request,reply);
           }
-        }catch(error){if(!stopReason)this.send(OP.REPLY,session,request,JSON.stringify({ok:false,error:error.message,error_code:typeof error.code==='string'?error.code:'TOOL_ERROR'}));}
+        }catch(error){if(!stopReason)worker.send(OP.REPLY,session,request,JSON.stringify({ok:false,error:error.message,error_code:typeof error.code==='string'?error.code:'TOOL_ERROR'}));}
       }
     }catch(error){
-      if(this.dead)stateLost('supervisor_exit');
+      if(this.dead||request!==undefined&&!this.sessions.has(session))stateLost('worker_exit');
       this.lastMetrics.outcome=stopReason??(signal?.aborted?'cancelled':request===undefined?'startup_error':this.dead||!this.sessions.has(session)?'runtime_crash':'runtime_error');
       this.lastMetrics.error_type=error.name;
       this.lastScheduling=scheduling.finish(true);
@@ -251,7 +212,7 @@ export class Runtime {
     }finally{
       Object.assign(this.lastMetrics,{host_ms:performance.now()-start,internal_tool_calls:internalCalls,internal_tool_failures:internalFailures,internal_output_text_chars:internalOutputChars,
         batch_calls:batches,batch_jobs:batchJobs,batch_completed:batchCompleted,batch_failures:batchFailures,batch_peak_concurrency:batchPeak});
-      clearTimeout(timeout);signal?.removeEventListener('abort',cancel);this.busy=false;this.refs(false);
+      clearTimeout(timeout);signal?.removeEventListener('abort',cancel);this.busy=false;this.activeTools=undefined;this.refs(false);
     }
   }
 }

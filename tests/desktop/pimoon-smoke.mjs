@@ -34,7 +34,7 @@ const env = {...process.env, PIMOON_HOME:home, PIMOON_WORKSPACE:cwd, PIMOON_HEAD
 for(const folder of ['src','scripts'])await fs.cp(path.join(root,folder),path.join(run,'sources',folder),{recursive:true});
 await fs.copyFile(new URL(import.meta.url),path.join(run,'pimoon-smoke.mjs'));
 const hashes={};
-for(const name of ['main.mjs','backend.mjs','preload.cjs','package.json','resources/pi/package.json','resources/pimoon/worker.py','resources/pimoon/pimoon-runtime.exe']) {
+for(const name of ['main.mjs','backend.mjs','preload.cjs','package.json','resources/pi/package.json','resources/pimoon/worker.py']) {
  const file=await fs.readFile(path.join(root,'dist/pimoon/resources/app',name));hashes[name]=createHash('sha256').update(file).digest('hex');
  const dest=path.join(run,'frozen-output',name);await fs.mkdir(path.dirname(dest),{recursive:true});await fs.writeFile(dest,file);
 }

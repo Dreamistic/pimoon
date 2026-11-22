@@ -11,7 +11,7 @@ const directory = path.join(root, ".tmp/tests/tool-benchmark");
 await fs.mkdir(directory, { recursive: true });
 const base = await fs.mkdtemp(path.join(directory, "run-"));
 const resources = path.join(root, "dist/desktop/app/resources");
-await fs.access(path.join(resources, "pimoon/pimoon-runtime.exe"));
+await fs.access(path.join(resources, "pimoon/worker.py"));
 const cases = upstream ? [["o-pi", path.resolve(upstream)], ["pimoon", root]] : [["pimoon", root]];
 const results = [];
 for (const [name, source] of cases) {

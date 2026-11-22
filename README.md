@@ -29,7 +29,6 @@ Dream 维护的开源 AI 编程桌面工作台，基于 [o-pi](https://github.co
 | Node.js | 24+，构建脚本与测试使用 |
 | Bun | 1.4+（本次验证 1.4.4） |
 | Python | 3.12+，确保 `python --version` 可用；成品运行也需要 |
-| Rust | stable，包含 Cargo、rustc 与目标平台链接器；推荐 rustup 的 MSVC 工具链及 Visual Studio C++ Build Tools |
 
 首次安装需要联网下载 npm 包及 Electron。不需要原作者的目录、全局 Pi 安装、依赖 junction 或私人配置。
 
@@ -41,17 +40,18 @@ bun run build:desktop
 .\dist\pimoon\pimoon.exe
 ```
 
-构建依次执行 Rust 测试与编译、前后端资源构建、Electron 目录封装。直接依赖固定版本，`bun.lock` 锁定传递依赖。不要删除锁文件再安装 `latest`。
+构建依次执行 前后端资源构建、Electron 目录封装。直接依赖固定版本，`bun.lock` 锁定传递依赖。不要删除锁文件再安装 `latest`。
 
 `dist/pimoon` 必须是新目录，封装拒绝覆盖已有成品。再次构建请退出旧应用并移走旧目录，或指定独立输出：
 
 ```powershell
-python -X utf8 -B scripts/build-pimoon-runtime.py
 bun scripts/build.mjs desktop --dir
 node scripts/build-pimoon-portable.mjs --output dist/pimoon-next
 ```
 
-`PIMOON_RUST_BIN` 可指定含 Cargo / rustc 的目录。默认 Electron 来自安装依赖中的 `electron/dist`；也可用 `PIMOON_ELECTRON_DIST` 指定原始 Electron 分发目录（需含 `electron.exe`），不复用其他应用的安装目录。
+默认 Electron 来自安装依赖中的 `electron/dist`；也可用 `PIMOON_ELECTRON_DIST` 指定原始 Electron 分发目录（需含 `electron.exe`），不复用其他应用的安装目录。
+
+Linux（glibc）和 macOS 可在本机使用 `bun run build:desktop` 构建 Electron 包；尚未完成这两个系统的成品验收。CodeAct 使用系统 Python 3.12+，也可用 `PIMOON_PYTHON` 指定解释器绝对路径。
 
 ### 首次运行与认证
 
@@ -93,7 +93,7 @@ python -X utf8 -B scripts/pimoon-report.py --timeline --format markdown
 
 ## 验证
 
-本次已验证已有依赖环境下的类型检查、Rust 测试与桌面源码构建；全新依赖安装及 Electron 下载因网络超时未完成，尚不能宣称全新电脑端到端构建验收通过。详见 [VALIDATION.md](VALIDATION.md)。
+已验证已有依赖环境下的类型检查、CodeAct 运行时测试与 Windows 桌面源码构建；全新依赖安装及 Electron 下载因网络超时未完成，尚不能宣称全新电脑端到端构建验收通过。详见 [VALIDATION.md](VALIDATION.md)。
 
 测试数据固定隔离到 `.tmp/tests` 或 `.private`，不使用真实用户配置：
 

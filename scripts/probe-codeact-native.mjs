@@ -39,10 +39,8 @@ const resources = path.join(base, "resources");
 await fs.mkdir(path.join(resources, "pimoon"), { recursive: true });
 for (const file of ["worker.py","process_api.py","parallel.py", "execution.py", "feedback.py", "observations.py", "worker_hooks.py"])
     await fs.copyFile(path.join(root, "src/pimoon", file), path.join(resources, "pimoon", file));
-await fs.copyFile(path.join(root, "assets/runtime/pimoon-runtime.exe"), path.join(resources, "pimoon/pimoon-runtime.exe"));
 process.env.PIMOON_RESOURCE_DIR = resources;
 const { Runtime } = await import("../src/pimoon/runtime.mjs");
-const { once } = await import("node:events");
 
 // grammar 能力只在实验模型副本启用，实际请求类型必须被 onPayload 验证。
 const results = [];
@@ -60,7 +58,7 @@ try {
         const cwd = path.join(base, `${round}-${mode}`);
         await fs.mkdir(cwd);
         await fs.writeFile(path.join(cwd, "input.json"), "[20,22]");
-        const python = new Runtime({ cwd, tools: [], observe: false, transport: "rust", timeoutMs: 10000 });
+        const python = new Runtime({ cwd, tools: [], observe: false, timeoutMs: 10000 });
         let executions = 0;
         const row = { round: round + 1, mode, turns: [] };
         try {
@@ -118,9 +116,7 @@ try {
             results.push(row);
             await fs.writeFile(path.join(base, "results.json"), JSON.stringify(results, null, 2));
             console.log(JSON.stringify({ ...row, turns: row.turns.map(({ usage, ...turn }) => ({ ...turn, totalTokens: usage.totalTokens })) }));
-            if (python.child.exitCode === null && python.child.signalCode === null) {
-                const exited = once(python.child, "exit"); python.close(); python.child.ref(); await exited;
-            }
+            python.close();
         }
     }
 } finally {

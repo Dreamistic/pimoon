@@ -15,7 +15,6 @@ bun run build:desktop
 ## 常见问题
 
 - **找不到 Python**：安装 Python 3.12+ 并加入 PATH，确认 `python --version`；成品也需要 Python。
-- **找不到 Rust / linker**：安装 Rust stable 和对应链接器；MSVC 用户安装 Visual Studio C++ Build Tools。自定义工具链可设置 `PIMOON_RUST_BIN`。
 - **没有 Electron 运行时**：不要跳过依赖安装脚本。检查 `node_modules/electron/dist/electron.exe`，确认网络允许下载 Electron。
 - **下载停滞**：确认终端网络或代理可访问 npm 和 Electron；浏览器能访问不代表 Bun 使用相同代理。不要把私人代理地址写进仓库。
 - **封装报 EEXIST**：输出目录已存在。移走旧目录或用 `node scripts/build-pimoon-portable.mjs --output dist/pimoon-next`，不要覆盖运行中的成品。

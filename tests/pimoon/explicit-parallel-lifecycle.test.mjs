@@ -2,19 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {once} from 'node:events';
 const base=path.resolve('.tmp/tests/auto-parallel-lifecycle');await fs.mkdir(base,{recursive:true});
 const resources=await fs.mkdtemp(path.join(base,'resources-'));await fs.mkdir(path.join(resources,'pimoon'));
 for(const file of ['worker.py','process_api.py','parallel.py','execution.py','feedback.py','observations.py','worker_hooks.py'])await fs.copyFile(path.join('src/pimoon',file),path.join(resources,'pimoon',file));
-await fs.copyFile('assets/runtime/pimoon-runtime.exe',path.join(resources,'pimoon/pimoon-runtime.exe'));
 process.env.PIMOON_RESOURCE_DIR=resources;
 const {Runtime}=await import('../../src/pimoon/runtime.mjs');
 const tool={name:'read',parameters:{type:'object',properties:{path:{type:'string'}}}};
 const tools=[tool];
 const code='rows=parallel([(read,{"path":str(i)}) for i in range(12)])';
 async function fixture(fn,options={}){
- const cwd=await fs.mkdtemp(path.join(base,'case-'));const runtime=new Runtime({cwd,tools,transport:'rust',observe:false,...options});
- try{await runtime.ready;await fn(runtime);}finally{const exit=once(runtime.child,'exit');runtime.close();runtime.child.ref();await exit;}
+ const cwd=await fs.mkdtemp(path.join(base,'case-'));const runtime=new Runtime({cwd,tools,observe:false,...options});
+ try{await runtime.ready;await fn(runtime);}finally{runtime.close();}
 }
 for(const form of ['assign','print'])for(const reason of ['cancelled','timeout'])test(`${form} 显式并发 ${reason}：中止在途调用，不启动余项，可重建且不重放`,()=>fixture(async runtime=>{
  const controller=new AbortController();let started=0,ended=0;
@@ -73,7 +71,7 @@ for(const call of ['read(path="thread")','read(path="thread.txt",mode="raw")'])t
  assert.equal(next.isError,false,next.content[0].text);
 }));
 
-for(const transport of ['direct','rust'])test(`${transport}: 原文模式沿用宿主桥接，顺序、错误码与计数一致`,()=>fixture(async runtime=>{
+test(`原文模式沿用宿主桥接，顺序、错误码与计数一致`,()=>fixture(async runtime=>{
  const calls=[];
  const context={tools,executeTool:async(_name,args)=>{
   calls.push(args);await new Promise(resolve=>setTimeout(resolve,args.path==='slow'?20:1));
@@ -85,4 +83,4 @@ for(const transport of ['direct','rust'])test(`${transport}: 原文模式沿用�
  assert.equal(result.details.metrics.internal_tool_calls,3);assert.equal(result.details.metrics.tool_failure_count,1);
  const denied=await runtime.run('read(path="slow",mode="raw")',{tools:[],executeTool:async()=>{throw Error('must not call');}});
  assert.equal(denied.isError,true);assert.equal(calls.length,3);
-},{transport}));
+},{}));

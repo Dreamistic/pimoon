@@ -3,7 +3,7 @@ import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import type { ExecutionScheduling } from "./scheduling.ts";
 export type RuntimeObserver = (type: string, fields: Record<string, unknown>) => void;
 export class Runtime {
-  constructor(options: { transport: "rust" | "direct"; observe: boolean; cwd: string; tools: readonly Pick<AgentTool, "name" | "parameters">[]; timeoutMs?: number; protectedPaths?: readonly string[] });
+  constructor(options: { observe: boolean; cwd: string; tools: readonly Pick<AgentTool, "name" | "parameters">[]; timeoutMs?: number; protectedPaths?: readonly string[] });
   dead: boolean;
   readonly ready: Promise<void>;
   readonly hasState: boolean;

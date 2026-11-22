@@ -180,7 +180,7 @@ export class CodeAct {
 		if (this.runtime && (this.runtime.dead || this.runtime.cwd !== ctx.cwd || this.runtimeSession !== session)) this.close("session_changed");
 		if (this.runtime) return this.runtime;
 		const started = performance.now();
-		const runtime = new Runtime({ transport: "rust", observe: false, cwd: ctx.cwd, timeoutMs: 1_800_000,
+		const runtime = new Runtime({ observe: false, cwd: ctx.cwd, timeoutMs: 1_800_000,
 			protectedPaths: [...protectedCredentialPaths, ...protectedControlPaths()], tools: context.tools.filter(fn => internal(fn.name)) });
 		this.runtime = runtime; this.runtimeSession = session; this.runtimeId = randomUUID();
 		const tags = { ...labels(ctx), runtime_id: this.runtimeId, workspace: fingerprint(ctx.cwd), prewarmed };

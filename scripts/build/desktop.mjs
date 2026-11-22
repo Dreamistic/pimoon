@@ -6,7 +6,6 @@ import { runtimePlugin } from "./plugins.mjs";
 import { runBuildTasks } from "./tasks.mjs";
 
 export async function buildDesktop({ root, buildUI, platform, output, directoryOnly, serial = false, freshOutput = false }) {
-	if (platform.os !== "win32" || platform.arch !== "x64") throw new Error("pimoon 当前仅提供 Windows x64 原生执行器。");
 	const appDir = path.join(output, "app");
 	if (!freshOutput) await rm(output, { recursive: true, force: true });
 	await mkdir(appDir, { recursive: true });
@@ -30,7 +29,6 @@ await import(${JSON.stringify(path.join(root, "src/desktop/backend.ts"))});\n`);
 			const workerDir = path.join(appDir, "resources", "pimoon");
 			await mkdir(workerDir, { recursive: true });
 			for (const file of ["worker.py","approval_plan.py","process_api.py", "parallel.py", "execution.py", "feedback.py", "observations.py", "worker_hooks.py"]) await cp(path.join(root, "src/pimoon", file), path.join(workerDir, file));
-			await cp(path.join(root, "assets/runtime/pimoon-runtime.exe"), path.join(workerDir, "pimoon-runtime.exe"));
 			const sdkPackageFile = path.join(appDir, "resources/pi/package.json");
 			const sdkPackage = JSON.parse(await readFile(sdkPackageFile, "utf8"));
 			sdkPackage.piConfig = { ...sdkPackage.piConfig, name: "pimoon", configDir: ".pimoon" };

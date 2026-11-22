@@ -180,4 +180,3 @@ vite.config.ts.timestamp-*
 .private/
 .pimoon/
 /assets/runtime/
-/native/runtime/target/
