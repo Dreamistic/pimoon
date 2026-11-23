@@ -30,6 +30,6 @@ export async function taskSnapshot(task: BridgeTask, session: GuiSession | undef
 	return { ...task, state, dialogs, lastAssistant, lastMessageId };
 }
 
-export function compactTask({ id, state, round, brief, delivery, history, verdict, dialogs, lastError, lastAssistant }: BridgeTaskView) {
-	return { id, state, round, kind: brief.kind ?? "implement", delivery, history: history.map(({ delivery: d, verdict, at }) => ({ id: d.id, round: d.round, verdict, at })), verdict, dialogs, lastError, lastAssistant };
+export function compactTask({ id, model, state, round, brief, delivery, history, verdict, dialogs, lastError, lastAssistant }: BridgeTaskView) {
+	return { id, model: model ?? null, state, round, kind: brief.kind ?? "implement", delivery, history: history.map(({ delivery: d, model, nextModel, verdict, at }) => ({ id: d.id, round: d.round, model, nextModel, verdict, at })), verdict, dialogs, lastError, lastAssistant };
 }

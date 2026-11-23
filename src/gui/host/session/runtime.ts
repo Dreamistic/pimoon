@@ -103,7 +103,7 @@ export async function createGuiRuntime(
 			: undefined;
 		const pref = projectModel(cwd);
 		const reason = sessionStartEvent?.reason;
-		const inherited = pref.enabled && pref.model && !context.model && sessionManager.getEntries().every(entry => entry.type === "thinking_level_change") && (reason === "startup" || reason === "new")
+		const inherited = pref.enabled && pref.model && !context.model && sessionManager.getEntries().every(entry => entry.type === "thinking_level_change" || (bindings.delegate && entry.type === "session_info")) && (reason === "startup" || reason === "new")
 			? services.modelRuntime.getAvailableSnapshot().find(m => m.provider === pref.model?.provider && m.id === pref.model.id) : undefined;
 		const initialSelection = model ? { model, thinkingLevel: context.thinkingLevel as ThinkingLevel } : inherited ? { model: inherited, thinkingLevel: context.thinkingLevel as ThinkingLevel } : {};
 		const result = await createAgentSessionFromServices({

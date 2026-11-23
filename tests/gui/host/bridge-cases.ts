@@ -6,6 +6,7 @@ import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { GuiHost } from "../../../src/gui/host/host.ts";
+import { projectModel, saveProjectModel } from "../../../src/gui/host/session/project-model.ts";
 import type { GuiClient } from "../../../src/gui/host/client.ts";
 import type { BridgeTaskView } from "../../../src/gui/host/bridge/schema.ts";
 import { assistant } from "../helpers/transcript-fixtures.ts";
@@ -29,8 +30,8 @@ async function openBridge(host: GuiHost, agentDir: string) {
 		});
 		request.on("error", reject); request.end(value);
 	});
-	const submit = async (cwd: string) => {
-		const result = await request("POST", "/bridge/tasks", { cwd, goal: "检查 input.txt 并写入 output.txt", acceptance: ["文件写入正确"], constraints: ["仅隔离工作区"], title: "fixture" });
+	const submit = async (cwd: string, model?: string) => {
+		const result = await request("POST", "/bridge/tasks", { cwd, model, goal: "检查 input.txt 并写入 output.txt", acceptance: ["文件写入正确"], constraints: ["仅隔离工作区"], title: "fixture" });
 		expect(result.status, JSON.stringify(result.body)).toBe(201);
 		if (!result.body || typeof result.body !== "object" || !("id" in result.body) || typeof result.body.id !== "string") throw new Error("missing task ID");
 		return result.body.id;
@@ -79,6 +80,14 @@ export function bridgeTests(fixture: () => { host: GuiClient; cwd: string; agent
 		});
 		it("认证、Origin、Host、请求类型和大小均在派单前校验", async () => {
 			const { host, cwd, agentDir } = fixture(), api = await openBridge(host.host, agentDir);
+			const input = { cwd, goal: "task", acceptance: [], constraints: [] };
+			const modelsFile = path.join(agentDir, "models.json");
+			const config = JSON.parse(await readFile(modelsFile, "utf8"));
+			config.providers.unconfigured = { ...config.providers["gui-fixture"], apiKey: undefined };
+			await writeFile(modelsFile, JSON.stringify(config));
+			for (const [model, reason] of [["missing/model", "不存在"], ["unconfigured/test", "凭据"]] as const) {
+				expect(await api.request("POST", "/bridge/v2/tasks", { ...input, model })).toMatchObject({ status: 400, body: { error: expect.stringContaining(reason) } });
+			}
 			expect(api.token.token).toMatch(/^[a-f0-9]{64}$/u);
 			for (const authorization of ["", "Bearer wrong", `Bearer ${"0".repeat(64)}`])
 				expect((await api.request("GET", "/bridge/tasks", undefined, { Authorization: authorization })).status).toBe(401);
@@ -148,7 +157,8 @@ export function bridgeTests(fixture: () => { host: GuiClient; cwd: string; agent
 		it("等待中重启后为 stalled，令牌保留而 epoch 更新，原会话可续跑", async () => {
 			const { host, cwd, agentDir } = fixture();
 			await writeFile(path.join(agentDir, "configs/approval-ai.jsonc"), '{"model":"gui-fixture/test","routine":false}');
-			const api = await openBridge(host.host, agentDir), id = await api.submit(cwd); await api.wait(id, "waiting");
+			const api = await openBridge(host.host, agentDir), id = await api.submit(cwd, "gui-fixture/second"); await api.wait(id, "waiting");
+			expect(host.host.sessions.get(id)?.execution?.runtime.session.model?.id).toBe("second");
 			const epoch = api.bridge.events.epoch, queued = await api.submit(cwd), third = await api.submit(cwd);
 			await host.host.dispose();
 			const restarted = new GuiHost();
@@ -163,6 +173,7 @@ export function bridgeTests(fixture: () => { host: GuiClient; cwd: string; agent
 				await writeFile(path.join(agentDir, "configs/approval-ai.jsonc"), '{"enabled":false}');
 				expect((await next.request("POST", `/bridge/tasks/${id}/messages`, { text: "继续检查" })).status).toBe(204);
 				await next.wait(id, "stalled"); expect((await next.get(id)).lastAssistant).toBe("GUI completed");
+				expect(restarted.sessions.get(id)?.execution?.runtime.session.model?.id).toBe("second");
 				await next.bridge.cancel(id); await next.wait(queued, "stalled"); expect(restarted.sessions.has(third)).toBe(false);
 			} finally { await restarted.dispose(); }
 		});
@@ -217,16 +228,21 @@ export function bridgeTests(fixture: () => { host: GuiClient; cwd: string; agent
 		});
 		it("v2 裁决针对不可变交付，续跑保留会话和 FIFO 席位", async () => {
 			const { host, cwd, agentDir } = fixture(); await repository(cwd);
+			saveProjectModel(cwd, { model: { provider: "gui-fixture", id: "second" } });
 			const api = await openBridge(host.host, agentDir), id = await api.submit(cwd), second = await api.submit(cwd), third = await api.submit(cwd);
 			await api.wait(id, "stalled"); await git(cwd, "add", "output.txt"); await git(cwd, "commit", "-m", "result" + "x".repeat(400));
 			const route = `/bridge/v2/tasks/${id}`, send = (body: unknown) => api.request("POST", `${route}/send`, body);
 			await api.bridge.recordDelivery(id, delivery); const first = (await api.get(id)).delivery;
 			expect(first).toMatchObject({ commits: [expect.stringContaining("result")], diffstat: expect.stringContaining("output.txt"), truncated: true });
+			expect((await api.request("GET", route)).body).toMatchObject({ model: "gui-fixture/second" });
 			expect((await api.request("GET", route)).body).not.toHaveProperty("sessionFile");
 			expect((await send({ text: "explain" })).status).toBe(204); await api.wait(id, "delivered");
 			expect((await api.get(id)).delivery).toEqual(first);
-			expect((await send({ verdict: "accepted", expectedDeliveryId: first?.id, text: "continue" })).status).toBe(204);
+			expect((await send({ verdict: "accepted", expectedDeliveryId: first?.id, model: "third", text: "continue" })).status).toBe(204);
 			await api.wait(id, "stalled"); await api.bridge.recordDelivery(id, delivery);
+			expect(host.host.sessions.get(id)?.execution?.runtime.session.model?.id).toBe("third");
+			expect(projectModel(cwd).model?.id).toBe("second");
+			expect((await api.get(id)).history[0]).toMatchObject({ model: "gui-fixture/second", nextModel: "gui-fixture/third" });
 			expect((await send({ verdict: "accepted", expectedDeliveryId: first?.id })).status).toBe(409);
 			const current = (await api.get(id)).delivery;
 			expect((await send({ verdict: "rejected", expectedDeliveryId: current?.id, text: "retry" })).status).toBe(204);

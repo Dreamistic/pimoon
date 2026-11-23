@@ -62,7 +62,7 @@ export async function startBridgeServer(host: GuiHost, options: BridgeServerOpti
 				if (!match[2] && !match[3] && request.method === "GET") { bridge.polled(); const task = await bridge.get(id); send(200, compact ? compactTask(task) : task); return; }
 				if (request.method === "POST") {
 					if (match[3]) await bridge.answer(id, match[3], await readJson(request));
-					else if (match[2] === "send" && v2) await bridge.send(id, await readJson(request));
+					else if (match[2] === "send") await bridge.send(id, await readJson(request));
 					else if (!v2 && match[2] === "messages") await bridge.message(id, await readJson(request));
 					else if (!v2 && match[2] === "review") await bridge.review(id, await readJson(request));
 					else if (match[2] === "cancel") await bridge.cancel(id);
