@@ -14,13 +14,13 @@ import { useTempDir } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("bridge-state-");
 const task = (): BridgeTask => ({ id: "fixture", sessionFile: "fixture.jsonl", cwd: "fixture", repository: "fixture", createdAt: "now",
-	brief: { goal: "task", acceptance: [], constraints: [] }, base: { head: null, dirty: false }, delivery: null, verdict: null, cancelled: false, lastError: null, history: [] });
+	queued: false, round: 1, roundBase: { head: null, dirty: false }, brief: { goal: "task", acceptance: [], constraints: [] }, base: { head: null, dirty: false }, delivery: null, verdict: null, cancelled: false, lastError: null, history: [] });
 it("状态按会话文件、验收、取消、运行、等待、交付依次推导，状态不落盘", () => {
 	const value = task();
 	expect(taskState(value, true, "idle")).toBe("stalled");
 	expect(taskState(value, true, "waiting")).toBe("waiting");
 	expect(taskState(value, true, "loading")).toBe("running");
-	value.delivery = { summary: "done", changes: [], verification: [], unverified: [], objections: [], head: "head", at: "now" };
+	value.delivery = { id: "fixture:1", round: 1, base: value.base, commits: [], diffstat: "", truncated: false, evidenceAvailable: false, summary: "done", changes: [], verification: [], unverified: [], objections: [], head: "head", at: "now" };
 	expect(taskState(value, true, "idle")).toBe("delivered");
 	expect(taskState(value, true, "running")).toBe("running");
 	expect(taskState(value, true, "waiting")).toBe("waiting");
@@ -32,7 +32,7 @@ it("并发修改串行原子写入；失败不发布半成品，外部更改不�
 	const store = new BridgeStore(temp.path); await store.load();
 	await store.change(tasks => { tasks.push(task()); });
 	await Promise.all(["one", "two"].map(id => store.change(tasks => { tasks.push({ ...task(), id }); })));
-	expect(JSON.parse(await readFile(store.file, "utf8"))).toHaveLength(3);
+	expect(JSON.parse(await readFile(store.file, "utf8")).tasks).toHaveLength(3);
 	const original = await readFile(store.file, "utf8");
 	await expect(store.change(tasks => { tasks.length = 0; throw new Error("fixture failure"); })).rejects.toThrow("fixture failure");
 	expect(store.tasks).toHaveLength(3); expect(await readFile(store.file, "utf8")).toBe(original);
@@ -70,4 +70,16 @@ it("退出进程留下的宿主锁可清理，活跃进程的锁不能抢占", a
 		await expect(lockBridge(temp.path)).rejects.toThrow("已有桥接宿主");
 	} finally { await unlock(); }
 	await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("旧数组原子迁移，保留已裁决和等待验收的任务", async () => {
+	const store = new BridgeStore(temp.path);
+	const { round, queued, roundBase, ...old } = task();
+	const delivery = { summary: "report", changes: [], verification: [], unverified: [], objections: [], head: null, at: "now" };
+	await writeFile(store.file, JSON.stringify([{ ...old, delivery, history: [{ delivery, at: "now", feedback: "retry" }] },
+		{ ...old, id: "closed", delivery, verdict: { verdict: "accepted", at: "now" } }]));
+	await store.load(); expect(store.tasks.map(t => taskState(t, true, "idle"))).toEqual(["delivered", "accepted"]);
+	expect(store.tasks[0]).toMatchObject({ round: 2, delivery: { id: "fixture:2" }, history: [{ delivery: { id: "fixture:1" } }] });
+	const bytes = await readFile(store.file, "utf8"); expect(JSON.parse(bytes).version).toBe(2);
+	await store.load(); expect(await readFile(store.file, "utf8")).toBe(bytes);
 });

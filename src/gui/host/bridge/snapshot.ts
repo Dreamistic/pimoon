@@ -8,6 +8,7 @@ export function taskState(task: BridgeTask, exists: boolean, activity: string): 
 	if (!exists) return "lost";
 	if (task.verdict?.verdict === "accepted") return "accepted";
 	if (task.cancelled) return "cancelled";
+	if (task.queued) return "queued";
 	if (activity === "loading" || activity === "running") return "running";
 	if (activity === "waiting") return "waiting";
 	if (task.delivery && !task.verdict) return "delivered";
@@ -27,4 +28,8 @@ export async function taskSnapshot(task: BridgeTask, session: GuiSession | undef
 		? (message.message.content.filter(block => block.type === "text").map(block => block.text).join("\n") || message.message.errorMessage || "").slice(0, 2000) : "";
 	const lastMessageId = manager.getBranch().findLast(entry => entry.type === "message")?.id ?? "";
 	return { ...task, state, dialogs, lastAssistant, lastMessageId };
+}
+
+export function compactTask({ id, state, round, brief, delivery, history, verdict, dialogs, lastError, lastAssistant }: BridgeTaskView) {
+	return { id, state, round, kind: brief.kind ?? "implement", delivery, history: history.map(({ delivery: d, verdict, at }) => ({ id: d.id, round: d.round, verdict, at })), verdict, dialogs, lastError, lastAssistant };
 }

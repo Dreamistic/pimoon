@@ -3,11 +3,11 @@ import { registerDelegateTools } from "../../../src/gui/host/bridge/tools.ts";
 import { GuiDialogs } from "../../../src/gui/host/session/dialogs.ts";
 import { registerExtension } from "../../helpers/extension.ts";
 
-function setup() {
+function setup(kind: "implement" | "review" | "research" = "implement") {
 	const dialogs = new GuiDialogs(() => {}, () => 0, { get: () => "", set: () => {} });
 	const deliver = vi.fn(async () => {});
 	let active = ["execute", "read"];
-	const extension = registerExtension(pi => registerDelegateTools(pi, dialogs, { deliver }), {
+	const extension = registerExtension(pi => registerDelegateTools(pi, dialogs, { deliver, kind }), {
 		getActiveTools: () => active, setActiveTools: (names: string[]) => { active = names; },
 	});
 	const tool = (name: string) => { const found = extension.registered.find(tool => tool.name === name); if (!found) throw new Error(name); return found; };
@@ -41,4 +41,10 @@ it("恢复工具集合后仍启用协议工具，委派提示只追加一段", (
 	const event = { systemPromptOptions: { sections: { original: "original" } } };
 	handlers.get("before_agent_start")?.(event);
 	expect(event.systemPromptOptions.sections).toEqual({ original: "original", delegate: expect.stringMatching(/^Delegated task:/u) });
+});
+
+it.each([["implement", "implement, test and commit"], ["review", "requested report"], ["research", "findings and sources"]] as const)("%s 使用对应任务定位", (kind, expected) => {
+	const event = { systemPromptOptions: { sections: { delegate: "" } } };
+	setup(kind).handlers.get("before_agent_start")?.(event);
+	expect(event.systemPromptOptions.sections.delegate).toContain(expected);
 });

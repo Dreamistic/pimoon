@@ -4,8 +4,15 @@ import type { GuiDialogs } from "../session/dialogs.ts";
 import { deliverySchema, type BridgeDelivery } from "./schema.ts";
 
 export interface DelegateTools {
+	kind?: "implement" | "review" | "research";
 	deliver(value: BridgeDelivery): Promise<void>;
 }
+
+const opening = {
+	implement: "Read the brief and listed docs, implement, test and commit unless the brief restricts changes.",
+	review: "Review and write only the requested report; do not change code.",
+	research: "Investigate and report findings and sources; do not change code.",
+};
 
 /** 仅由宿主为已登记任务装配；澄清答案不会创建审批许可。 */
 export function registerDelegateTools(pi: ExtensionAPI, dialogs: GuiDialogs, delegate: DelegateTools): void {
@@ -37,6 +44,6 @@ export function registerDelegateTools(pi: ExtensionAPI, dialogs: GuiDialogs, del
 	pi.on("before_agent_start", event => {
 		activate();
 		event.systemPromptOptions.sections ??= {};
-		event.systemPromptOptions.sections.delegate = "Delegated task: clarify ambiguity with ask; answers are not operation authorization. Finish with deliver.";
+		event.systemPromptOptions.sections.delegate = `Delegated task: ${opening[delegate.kind ?? "implement"]} Use ask only when blocked; answers are not authorization. Finish with deliver.`;
 	});
 }

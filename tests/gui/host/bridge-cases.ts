@@ -66,7 +66,7 @@ export function bridgeTests(fixture: () => { host: GuiClient; cwd: string; agent
 			await answerRound();
 			expect((await api.get(id)).delivery).toMatchObject({ summary: "done", head: await git(cwd, "rev-parse", "HEAD") });
 			const session = host.host.sessions.get(id); if (!session?.execution) throw new Error("missing session");
-			expect(getCurrentSystemPrompt(session.execution.runtime.session.messages)).toContain("Delegated task: clarify ambiguity with ask");
+			expect(getCurrentSystemPrompt(session.execution.runtime.session.messages)).toContain("implement, test and commit");
 			expect(getCurrentSystemPrompt(host.runtime.session.messages)).not.toContain("Delegated task:");
 			await expect.poll(() => session.canRelease).toBe(true); await session.release();
 			expect(session.execution).toBeUndefined();
@@ -99,7 +99,7 @@ export function bridgeTests(fixture: () => { host: GuiClient; cwd: string; agent
 			finally { await other.dispose(); }
 			expect((await api.request("GET", "/bridge/tasks")).status).toBe(200);
 		});
-		it("派单一秒内返回并继续等待审批，真实 Git 根阻止子目录重复派单", async () => {
+		it("派单一秒内返回并继续等待审批，真实 Git 根对子目录派单排队", async () => {
 			const { host, cwd, agentDir } = fixture(); await repository(cwd);
 			await mkdir(path.join(cwd, "child")); await writeFile(path.join(cwd, "dirty.txt"), "dirty");
 			await writeFile(path.join(agentDir, "configs/approval-ai.jsonc"), '{"model":"gui-fixture/test","routine":false}');
@@ -107,7 +107,7 @@ export function bridgeTests(fixture: () => { host: GuiClient; cwd: string; agent
 			expect(performance.now() - started).toBeLessThan(1000);
 			expect(["running", "waiting"]).toContain((await api.get(id)).state);
 			const conflict = await api.request("POST", "/bridge/tasks", { cwd: path.join(cwd, "child"), goal: "second", acceptance: [], constraints: [] });
-			expect(conflict).toMatchObject({ status: 409, body: { id } });
+			expect(conflict).toMatchObject({ status: 201, body: { state: "queued" } });
 			await api.wait(id, "waiting");
 			const task = await api.get(id), dialog = task.dialogs[0]; if (!dialog) throw new Error("missing approval");
 			expect(task.base).toEqual({ head: await git(cwd, "rev-parse", "HEAD"), dirty: true });
@@ -123,14 +123,14 @@ export function bridgeTests(fixture: () => { host: GuiClient; cwd: string; agent
 			await api.request("POST", `/bridge/tasks/${id}/cancel`);
 			expect((await api.get(id)).state).toBe("cancelled");
 			const stored = JSON.parse(await readFile(path.join(api.directory, "tasks.json"), "utf8"));
-			expect(stored[0]).not.toHaveProperty("state");
+			expect(stored.tasks[0]).not.toHaveProperty("state");
 		});
-		it("并发派单只有一个成功，delegate 审批落盘且未 deliver 时是 stalled", async () => {
+		it("并发派单只有一个入场，delegate 审批落盘且未 deliver 时是 stalled", async () => {
 			const { host, cwd, agentDir } = fixture();
 			await writeFile(path.join(agentDir, "configs/approval-ai.jsonc"), '{"model":"gui-fixture/test","routine":false}');
 			const api = await openBridge(host.host, agentDir), input = { cwd, goal: "检查输入", acceptance: [], constraints: [] };
 			const results = await Promise.all([api.request("POST", "/bridge/tasks", input), api.request("POST", "/bridge/tasks", input)]);
-			expect(results.map(result => result.status).sort()).toEqual([201, 409]);
+			expect(results.map(result => result.status).sort()).toEqual([201, 201]);
 			const tasks = await api.bridge.list(), task = tasks[0]; if (!task) throw new Error("missing task");
 			await api.wait(task.id, "waiting");
 			const dialog = (await api.get(task.id)).dialogs[0]; if (!dialog) throw new Error("missing approval");
@@ -149,18 +149,21 @@ export function bridgeTests(fixture: () => { host: GuiClient; cwd: string; agent
 			const { host, cwd, agentDir } = fixture();
 			await writeFile(path.join(agentDir, "configs/approval-ai.jsonc"), '{"model":"gui-fixture/test","routine":false}');
 			const api = await openBridge(host.host, agentDir), id = await api.submit(cwd); await api.wait(id, "waiting");
-			const epoch = api.bridge.events.epoch;
+			const epoch = api.bridge.events.epoch, queued = await api.submit(cwd), third = await api.submit(cwd);
 			await host.host.dispose();
 			const restarted = new GuiHost();
 			try {
 				await restarted.start(cwd);
 				const next = await openBridge(restarted, agentDir);
+				expect((await next.get(queued)).state).toBe("queued");
+				await next.bridge.cancel(third); expect((await next.get(third)).state).toBe("cancelled");
 				expect(next.token.token).toBe(api.token.token); expect(next.bridge.events.epoch).not.toBe(epoch);
 				expect(await next.get(id)).toMatchObject({ state: "stalled", dialogs: [] });
-				expect((await next.request("GET", "/bridge/events?after=999999&wait=0")).body).toMatchObject({ tasks: [id], epoch: next.bridge.events.epoch });
+				expect((await next.request("GET", "/bridge/events?after=999999&wait=0")).body).toMatchObject({ tasks: [id, queued, third], epoch: next.bridge.events.epoch });
 				await writeFile(path.join(agentDir, "configs/approval-ai.jsonc"), '{"enabled":false}');
 				expect((await next.request("POST", `/bridge/tasks/${id}/messages`, { text: "继续检查" })).status).toBe(204);
 				await next.wait(id, "stalled"); expect((await next.get(id)).lastAssistant).toBe("GUI completed");
+				await next.bridge.cancel(id); await next.wait(queued, "stalled"); expect(restarted.sessions.has(third)).toBe(false);
 			} finally { await restarted.dispose(); }
 		});
 		it("启动信任对话框中取消后不再发送首条消息或执行模型工具", async () => {
@@ -181,11 +184,15 @@ export function bridgeTests(fixture: () => { host: GuiClient; cwd: string; agent
 		});
 		it("重启保留未裁决交付且不自动加载或运行原会话", async () => {
 			const { host, cwd, agentDir } = fixture(), api = await openBridge(host.host, agentDir), id = await api.submit(cwd);
-			await api.wait(id, "stalled"); await api.bridge.recordDelivery(id, delivery); await host.host.dispose();
+			await api.wait(id, "stalled");
+			// 隔离目录位于源码仓库内；无效 gitfile 阻止 Git 向上解析外层 HEAD。
+			const marker = path.join(cwd, ".git"); await writeFile(marker, "gitdir: missing-fixture", { flag: "wx" });
+			try { await api.bridge.recordDelivery(id, delivery); } finally { await unlink(marker); }
+			await host.host.dispose();
 			const restarted = new GuiHost();
 			try {
 				await restarted.start(cwd); const next = await openBridge(restarted, agentDir);
-				expect(await next.get(id)).toMatchObject({ state: "delivered", delivery });
+				expect(await next.get(id)).toMatchObject({ state: "delivered", delivery: { ...delivery, evidenceAvailable: false, commits: [], diffstat: "" } });
 				expect(restarted.sessions.has(id)).toBe(false);
 				expect((await next.request("POST", `/bridge/tasks/${id}/review`, { verdict: "accepted" })).status).toBe(204);
 				expect(restarted.sessions.get(id)?.execution).toBeUndefined();
@@ -207,6 +214,26 @@ export function bridgeTests(fixture: () => { host: GuiClient; cwd: string; agent
 			expect((await api.get(id)).state).toBe("accepted");
 			expect((await api.request("POST", `/bridge/tasks/${id}/cancel`)).status).toBe(409);
 			const second = await api.submit(cwd); expect(second).not.toBe(id); await api.wait(second, "stalled");
+		});
+		it("v2 裁决针对不可变交付，续跑保留会话和 FIFO 席位", async () => {
+			const { host, cwd, agentDir } = fixture(); await repository(cwd);
+			const api = await openBridge(host.host, agentDir), id = await api.submit(cwd), second = await api.submit(cwd), third = await api.submit(cwd);
+			await api.wait(id, "stalled"); await git(cwd, "add", "output.txt"); await git(cwd, "commit", "-m", "result" + "x".repeat(400));
+			const route = `/bridge/v2/tasks/${id}`, send = (body: unknown) => api.request("POST", `${route}/send`, body);
+			await api.bridge.recordDelivery(id, delivery); const first = (await api.get(id)).delivery;
+			expect(first).toMatchObject({ commits: [expect.stringContaining("result")], diffstat: expect.stringContaining("output.txt"), truncated: true });
+			expect((await api.request("GET", route)).body).not.toHaveProperty("sessionFile");
+			expect((await send({ text: "explain" })).status).toBe(204); await api.wait(id, "delivered");
+			expect((await api.get(id)).delivery).toEqual(first);
+			expect((await send({ verdict: "accepted", expectedDeliveryId: first?.id, text: "continue" })).status).toBe(204);
+			await api.wait(id, "stalled"); await api.bridge.recordDelivery(id, delivery);
+			expect((await send({ verdict: "accepted", expectedDeliveryId: first?.id })).status).toBe(409);
+			const current = (await api.get(id)).delivery;
+			expect((await send({ verdict: "rejected", expectedDeliveryId: current?.id, text: "retry" })).status).toBe(204);
+			await api.wait(id, "stalled"); await api.bridge.recordDelivery(id, delivery);
+			expect((await api.get(id)).round).toBe(3); expect((await api.get(second)).state).toBe("queued");
+			expect((await send({ verdict: "accepted", expectedDeliveryId: (await api.get(id)).delivery?.id })).status).toBe(204);
+			expect((await api.get(id)).state).toBe("accepted"); await api.wait(second, "stalled"); expect((await api.get(third)).state).toBe("queued");
 		});
 		it("长轮询返回变化 ID；外部删除变 lost，关闭时释放等待请求", async () => {
 			const { host, cwd, agentDir } = fixture(), api = await openBridge(host.host, agentDir);

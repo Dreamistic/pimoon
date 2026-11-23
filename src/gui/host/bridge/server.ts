@@ -5,6 +5,7 @@ import type { GuiHost } from "../host.ts";
 import { pimoonHome } from "../../../pimoon/profile.ts";
 import { replaceConfigFile } from "../../../harness/config-file.ts";
 import { BridgeTasks } from "./tasks.ts";
+import { compactTask } from "./snapshot.ts";
 import { BridgeError } from "./schema.ts";
 import { lockBridge, readBridgeFile } from "./files.ts";
 
@@ -43,24 +44,27 @@ export async function startBridgeServer(host: GuiHost, options: BridgeServerOpti
 			if (![ `127.0.0.1:${actualPort}`, `[::1]:${actualPort}` ].includes(request.headers.host ?? "")) throw new BridgeError(403, "桥接 Host 必须是回环地址与当前端口。");
 			const authorization = request.headers.authorization;
 			if (!authorization?.startsWith("Bearer ") || !timingSafeEqual(expected, digest(authorization.slice(7)))) throw new BridgeError(401, "桥接令牌缺失或不正确。");
-			const url = new URL(request.url ?? "/", "http://127.0.0.1"), pathname = decodeURIComponent(url.pathname);
+			const url = new URL(request.url ?? "/", "http://127.0.0.1"), rawPath = decodeURIComponent(url.pathname);
+			const v2 = rawPath.startsWith("/bridge/v2/"), pathname = v2 ? rawPath.replace("/bridge/v2/", "/bridge/") : rawPath;
+			const compact = v2 && url.searchParams.get("view") !== "full";
 			if (pathname === "/bridge/events" && request.method === "GET") {
 				const after = Number(url.searchParams.get("after") ?? "0"), wait = Number(url.searchParams.get("wait") ?? "25");
 				if (!Number.isSafeInteger(after) || after < 0 || !Number.isFinite(wait) || wait < 0 || wait > 25) throw new BridgeError(400, "无效事件游标或等待时间。");
 				send(200, await bridge.poll(after, wait, controller.signal)); return;
 			}
 			if (pathname === "/bridge/tasks") {
-				if (request.method === "GET") { bridge.polled(); send(200, await bridge.list()); return; }
+				if (request.method === "GET") { bridge.polled(); const tasks = await bridge.list(); send(200, compact ? tasks.map(compactTask) : tasks); return; }
 				if (request.method === "POST") { send(201, await bridge.submit(await readJson(request))); return; }
 			}
-			const match = /^\/bridge\/tasks\/([^/]+)(?:\/(messages|review|cancel)|\/dialogs\/([^/]+))?$/u.exec(pathname);
+			const match = /^\/bridge\/tasks\/([^/]+)(?:\/(send|messages|review|cancel)|\/dialogs\/([^/]+))?$/u.exec(pathname);
 			const id = match?.[1];
 			if (id) {
-				if (!match[2] && !match[3] && request.method === "GET") { bridge.polled(); send(200, await bridge.get(id)); return; }
+				if (!match[2] && !match[3] && request.method === "GET") { bridge.polled(); const task = await bridge.get(id); send(200, compact ? compactTask(task) : task); return; }
 				if (request.method === "POST") {
 					if (match[3]) await bridge.answer(id, match[3], await readJson(request));
-					else if (match[2] === "messages") await bridge.message(id, await readJson(request));
-					else if (match[2] === "review") await bridge.review(id, await readJson(request));
+					else if (match[2] === "send" && v2) await bridge.send(id, await readJson(request));
+					else if (!v2 && match[2] === "messages") await bridge.message(id, await readJson(request));
+					else if (!v2 && match[2] === "review") await bridge.review(id, await readJson(request));
 					else if (match[2] === "cancel") await bridge.cancel(id);
 					else throw new BridgeError(404, "桥接接口不存在。");
 					send(204); return;

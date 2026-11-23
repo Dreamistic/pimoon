@@ -5,10 +5,12 @@ import type { GuiHost } from "../host.ts";
 import type { GuiClient } from "../client.ts";
 import { MutationQueue } from "../../../harness/filesystem/platform/node/mutation-queue.ts";
 import { gitRoot, gitOutput, runGit } from "../workspace/workspace-git.ts";
+import { deliveryEvidence } from "./evidence.ts";
 import { BridgeStore } from "./store.ts";
+import { missing } from "./files.ts";
 import { BridgeEvents } from "./events.ts";
 import { taskSnapshot } from "./snapshot.ts";
-import { BridgeError, parseSubmit, parseMessage, parseReview, parseDialog, parseDelivery, type BridgeTask } from "./schema.ts";
+import { BridgeError, parseSubmit, parseMessage, parseSend, parseReview, parseDialog, parseDelivery, type BridgeTask } from "./schema.ts";
 
 const key = (value: string) => process.platform === "win32" ? value.toLowerCase() : value;
 const finished = (state: string) => ["lost", "accepted", "cancelled"].includes(state);
@@ -20,6 +22,7 @@ export class BridgeTasks {
 	private readonly lifetime = new AbortController();
 	private readonly background = new Set<Promise<void>>();
 	private readonly fingerprints = new Map<string, string>();
+	private readonly inFlight = new Map<string, number>();
 	private lastPoll = 0;
 	private closed = false;
 	constructor(private readonly host: GuiHost, readonly directory: string) {
@@ -48,7 +51,8 @@ export class BridgeTasks {
 		}
 	}
 	async poll(after: number, wait: number, signal: AbortSignal) {
-		this.polled(); await this.refresh();
+		this.polled(); if (this.store.tasks.some(t => t.queued && !t.cancelled)) await this.resume();
+		await this.refresh();
 		await this.events.poll(after, wait, signal);
 		await this.refresh();
 		return this.events.poll(after, 0, signal);
@@ -59,16 +63,13 @@ export class BridgeTasks {
 		if (value.code === 1 || value.code === 128) return null;
 		throw new Error(value.stderr.trim());
 	}
-	submit(value: unknown): Promise<{ id: string }> {
+	submit(value: unknown) {
 		const input = parseSubmit(value);
 		return this.serial(async () => {
 			if (!path.isAbsolute(input.cwd)) throw new BridgeError(400, "工作目录必须是绝对路径。");
 			const cwd = await realpath(input.cwd);
 			if (!(await stat(cwd)).isDirectory()) throw new BridgeError(400, "工作目录不是文件夹。");
 			const root = await gitRoot(cwd, this.lifetime.signal), repository = root ? await realpath(root) : cwd;
-			for (const task of this.store.tasks) if (key(task.repository) === key(repository) && !finished((await this.get(task.id)).state))
-				throw new BridgeError(409, "此仓库已有未结束的委派任务。", task.id);
-			const [head, status] = root ? await Promise.all([this.head(repository), gitOutput(repository, ["status", "--porcelain=v1", "--untracked-files=normal"], this.lifetime.signal)]) : [null, ""];
 			const manager = SessionManager.create(cwd);
 			manager.appendSessionInfo(`delegate: ${input.title ?? input.goal.slice(0, 80)}`);
 			const sessionFile = manager.getSessionFile(), header = manager.getHeader();
@@ -77,37 +78,81 @@ export class BridgeTasks {
 			await mkdir(path.dirname(sessionFile), { recursive: true });
 			await writeFile(sessionFile, [header, ...manager.getEntries()].map(entry => JSON.stringify(entry)).join("\n") + "\n", { flag: "wx", mode: 0o600 });
 			const task: BridgeTask = { id: manager.getSessionId(), sessionFile, cwd, repository, createdAt: new Date().toISOString(),
-				brief: { goal: input.goal, acceptance: input.acceptance, constraints: input.constraints }, base: { head, dirty: status.length > 0 },
+				brief: { goal: input.goal, acceptance: input.acceptance, constraints: input.constraints, kind: input.kind ?? "implement", docs: input.docs ?? [] },
+				queued: true, round: 1, base: { head: null, dirty: false }, roundBase: { head: null, dirty: false },
 				delivery: null, verdict: null, cancelled: false, history: [], lastError: null };
 			try { await this.store.change(tasks => { tasks.push(task); }); }
 			catch (error) { await unlink(sessionFile); throw error; }
-			this.host.register(SessionManager.open(sessionFile), { type: "session_start", reason: "new" });
-			this.host.refresh();
-			this.launch(task, `Delegated task\n${JSON.stringify(task.brief)}`);
+			await this.advance();
 			this.changed(task.id);
-			return { id: task.id };
+			return { id: task.id, state: this.record(task.id).queued ? "queued" : "running" };
 		});
+	}
+	resume() { return this.serial(() => this.advance()); }
+	private async sessionExists(file: string) {
+		try { return (await stat(file)).isFile(); } catch (error) { if (!missing(error)) throw error; return false; }
+	}
+	private async advance(): Promise<void> {
+		if (!this.store.tasks.some(task => task.queued && !task.cancelled)) return;
+		const occupied = new Set<string>();
+		for (const task of this.store.tasks) {
+			if (task.queued) continue;
+			const session = this.host.sessions.get(task.id);
+			const busy = this.inFlight.has(task.id) || (session && session.activity.state !== "idle");
+			const ownsSlot = !task.cancelled && task.verdict?.verdict !== "accepted" && await this.sessionExists(task.sessionFile);
+			if (busy || ownsSlot) occupied.add(key(task.repository));
+		}
+		for (const task of this.store.tasks) {
+			if (!task.queued || task.cancelled || occupied.has(key(task.repository)) || (await this.get(task.id)).state === "lost") continue;
+			occupied.add(key(task.repository));
+			let baseline = task.base, failure: string | null = null;
+			try { baseline = await this.baseline(task.repository); }
+			catch (error) { this.lifetime.signal.throwIfAborted(); failure = String(error).slice(0, 2000); }
+			await this.store.change(tasks => {
+				const current = tasks.find(t => t.id === task.id);
+				if (current) { current.base = current.roundBase = baseline; current.queued = false; current.lastError = failure; }
+			});
+			if (!failure) {
+				try {
+					this.host.register(SessionManager.open(task.sessionFile), { type: "session_start", reason: "new" });
+					this.host.refresh(); this.launch(this.record(task.id), `Delegated task\n${JSON.stringify(task.brief)}`);
+				} catch (error) {
+					await this.store.change(tasks => { const current = tasks.find(t => t.id === task.id); if (current) current.lastError = String(error).slice(0, 2000); });
+				}
+			}
+			this.changed(task.id);
+		}
+	}
+	private async baseline(cwd: string) {
+		const root = await gitRoot(cwd, this.lifetime.signal);
+		if (!root) return { head: null, dirty: false };
+		const [head, status] = await Promise.all([this.head(cwd), gitOutput(cwd, ["status", "--porcelain=v1"], this.lifetime.signal)]);
+		return { head, dirty: !!status };
 	}
 	private launch(task: BridgeTask, text: string): void {
 		// dispatch 等待整轮；HTTP 只等待入场与记录，错误异步写回同一任务。
+		this.inFlight.set(task.id, (this.inFlight.get(task.id) ?? 0) + 1);
 		const pending = (async () => {
 			const session = this.host.sessions.get(task.id); if (!session) throw new Error("委派会话不存在。");
 			const execution = await session.ensure(this.client.forSession(session));
 			// abort 无法撤回已等待启动的 Promise；恢复后必须再检查任务是否仍允许入场。
-			if (this.closed || this.record(task.id).cancelled || this.record(task.id).verdict?.verdict === "accepted") return;
+			if (this.closed || this.record(task.id).round !== task.round || this.record(task.id).cancelled || this.record(task.id).verdict?.verdict === "accepted") return;
 			await this.client.dispatch({ action: "prompt", text, images: [], behavior: "steer" }, task.id);
 			const last = execution.idle ? execution.runtime.session.messages.findLast(message => message.role === "assistant") : undefined;
 			if (last?.role === "assistant" && last.stopReason === "error") throw new Error(last.errorMessage ?? "Model response failed.");
 		})()
 			.catch(async (error: unknown) => {
-				await this.store.change(tasks => { const current = tasks.find(value => value.id === task.id); if (current) current.lastError = (error instanceof Error ? error.message : String(error)).slice(0, 2000); });
+				await this.store.change(tasks => { const current = tasks.find(value => value.id === task.id); if (current?.round === task.round && !current.cancelled) current.lastError = (error instanceof Error ? error.message : String(error)).slice(0, 2000); });
 			}).catch((error: unknown) => this.host.reportError(error))
-			.finally(() => { this.background.delete(pending); this.changed(task.id); });
+			.finally(() => { this.background.delete(pending); this.changed(task.id);
+				const left = (this.inFlight.get(task.id) ?? 1) - 1;
+				if (left) this.inFlight.set(task.id, left); else this.inFlight.delete(task.id);
+				if (!this.closed && this.record(task.id).cancelled) void this.resume().catch(error => this.host.reportError(error)); });
 		this.background.add(pending);
 	}
 	private async live(id: string): Promise<BridgeTask> {
 		const task = this.record(id), view = await this.get(id);
-		if (finished(view.state)) throw new BridgeError(409, "委派任务已结束或会话已丢失。", id);
+		if (task.queued || finished(view.state)) throw new BridgeError(409, "委派任务已结束或会话已丢失。", id);
 		const session = this.host.sessions.get(id) ?? await this.host.openFile(task.sessionFile);
 		if (session.id !== id) throw new BridgeError(409, "委派会话文件已被替换。", id);
 		return task;
@@ -135,20 +180,31 @@ export class BridgeTasks {
 	}
 	review(id: string, value: unknown): Promise<void> {
 		const input = parseReview(value);
-		if (input.verdict === "rejected" && !input.feedback?.trim()) throw new BridgeError(400, "打回交付必须提供意见。");
+		return this.transition(id, input.verdict, input.feedback, undefined, true);
+	}
+	send(id: string, value: unknown) {
+		const { verdict, text, expectedDeliveryId } = parseSend(value);
+		if (verdict && !expectedDeliveryId) throw new BridgeError(400, "裁决需要 expectedDeliveryId。");
+		return this.transition(id, verdict, text, expectedDeliveryId, false);
+	}
+	private transition(id: string, verdict: "accepted" | "rejected" | undefined, text: string | undefined, expected: string | undefined, legacy: boolean) {
+		if ((!verdict || verdict === "rejected") && !text?.trim()) throw new BridgeError(400, "缺少消息或打回意见。");
+		if (text && (!text.trim() || (!legacy && /^\s*[!/]/u.test(text)))) throw new BridgeError(400, "需要普通文本。");
 		return this.serial(async () => {
-			const task = await this.live(id);
-			if ((await this.get(id)).state !== "delivered" || !task.delivery) throw new BridgeError(409, "当前没有可验收的交付。", id);
-			const at = new Date().toISOString();
+			const task = await this.live(id), delivery = task.delivery;
+			if (expected && delivery?.id !== expected) throw new BridgeError(409, "交付 ID 已过期。", id);
+			if (!verdict && text) { this.launch(task, text); return; }
+			if (!verdict || !delivery || (await this.get(id)).state !== "delivered" || this.inFlight.has(id)) throw new BridgeError(409, "当前没有空闲的待验收交付。", id);
+			const at = new Date().toISOString(), next = !!text && (!legacy || verdict === "rejected");
+			const base = next ? await this.baseline(task.cwd) : task.roundBase;
 			await this.store.change(tasks => {
-				const current = tasks.find(value => value.id === id); if (!current) throw new BridgeError(404, "任务不存在。");
-				current.verdict = { ...input, at };
-				if (input.verdict === "rejected" && current.delivery) {
-					current.history.push({ delivery: current.delivery, feedback: input.feedback?.trim() ?? "", at });
-					current.delivery = null; current.lastError = null;
-				}
+				const current = tasks.find(t => t.id === id); if (!current) throw new BridgeError(404, "任务不存在。");
+				current.history.push({ delivery, verdict, feedback: text ?? "", at });
+				current.verdict = { verdict, ...(text ? { feedback: text } : {}), at };
+				if (next) { current.delivery = null; current.verdict = null; current.lastError = null; current.round++; current.roundBase = base; }
 			});
-			if (input.verdict === "rejected") this.launch(task, `Delivery rejected. Address the review feedback:\n${input.feedback}`);
+			if (next && text) this.launch(this.record(id), verdict === "rejected" ? `Delivery rejected. Address the review feedback:\n${text}` : text);
+			else await this.advance();
 			this.changed(id);
 		});
 	}
@@ -158,15 +214,20 @@ export class BridgeTasks {
 			if (task.verdict?.verdict === "accepted") throw new BridgeError(409, "已验收任务不能取消。", id);
 			await this.store.change(tasks => { const current = tasks.find(value => value.id === id); if (current) current.cancelled = true; });
 			if (this.host.sessions.get(id)?.execution) await this.client.dispatch({ action: "abort" }, id);
+			await this.advance();
 			this.changed(id);
 		});
 	}
-	recordDelivery(id: string, value: unknown): Promise<void> {
+	async recordDelivery(id: string, value: unknown): Promise<void> {
 		const input = parseDelivery(value);
+		const initial = this.record(id), round = initial.round;
+		if (initial.queued || initial.cancelled || initial.delivery) throw new BridgeError(409, "本轮不能交付。");
+		const evidence = await deliveryEvidence(initial.cwd, initial.roundBase.head, this.lifetime.signal);
 		return this.serial(async () => {
-			const task = await this.live(id), head = await this.head(task.cwd);
+			const task = await this.live(id);
+			if (task.delivery || task.round !== round) throw new BridgeError(409, "本轮已有交付或已结束。");
 			await this.store.change(tasks => { const current = tasks.find(value => value.id === id); if (!current) throw new BridgeError(404, "任务不存在。");
-				current.delivery = { ...input, head, at: new Date().toISOString() }; current.verdict = null; current.lastError = null; });
+				current.delivery = { ...input, ...evidence, round, base: task.roundBase, id: `${id}:${round}`, at: new Date().toISOString() }; current.verdict = null; current.lastError = null; });
 			this.changed(id);
 		});
 	}

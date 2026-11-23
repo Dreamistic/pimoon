@@ -32,7 +32,7 @@ export class GuiHost {
 	get bridge() { return this.bridgeServer?.bridge; }
 	startBridge(options?: BridgeServerOptions): Promise<void> {
 		if (this.closed) return Promise.reject(new Error("宿主已关闭。"));
-		return this.bridgeStarting ??= startBridgeServer(this, options).then(server => { this.bridgeServer = server; }).catch((error: unknown) => { this.bridgeStarting = undefined; throw error; });
+		return this.bridgeStarting ??= startBridgeServer(this, options).then(async server => { this.bridgeServer = server; try { await server.bridge.resume(); } catch (error) { await server.close(); this.bridgeServer = undefined; throw error; } }).catch((error: unknown) => { this.bridgeStarting = undefined; throw error; });
 	}
 	private projectTrust = new Map<string, boolean>();
 	private workbenchController = new AbortController();
@@ -181,7 +181,8 @@ export class GuiHost {
 		}
 		const session = new GuiSession(manager, { trust: this.projectTrust, delegate: () => {
 			const bridge = this.bridge, id = manager.getSessionId();
-			return bridge?.store.tasks.some(task => task.id === id) ? { deliver: value => bridge.recordDelivery(id, value) } : undefined;
+			const task = bridge?.store.tasks.find(task => task.id === id);
+			return task && bridge ? { kind: task.brief.kind ?? "implement", deliver: value => bridge.recordDelivery(id, value) } : undefined;
 		} }, event,
 			(changed) => { if (changed) this.activityChanged(); this.bridge?.changed(manager.getSessionId()); this.scheduleCollection(); }, () => this.refresh(), (value) => this.notifyAttention(value));
 		this.sessions.set(session.id, session);
