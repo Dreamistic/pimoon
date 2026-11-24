@@ -1,0 +1,289 @@
+[
+  {
+    "arm": "A",
+    "effort": "low",
+    "task": "tally",
+    "ok": true,
+    "requests": 3,
+    "tokens": 8177,
+    "errors": 0,
+    "elapsed_ms": 14721,
+    "counts_called": false,
+    "inner_calls": {
+      "ls": 1,
+      "read": 32,
+      "write": 1
+    }
+  },
+  {
+    "arm": "B",
+    "effort": "low",
+    "task": "tally",
+    "ok": true,
+    "requests": 2,
+    "tokens": 5611,
+    "errors": 0,
+    "elapsed_ms": 8272,
+    "counts_called": true,
+    "inner_calls": {
+      "grep": 1,
+      "write": 1
+    }
+  },
+  {
+    "arm": "B",
+    "effort": "medium",
+    "task": "partial",
+    "ok": true,
+    "requests": 2,
+    "tokens": 5538,
+    "errors": 1,
+    "elapsed_ms": 12894,
+    "counts_called": false,
+    "inner_calls": {
+      "read": 2,
+      "write": 1
+    }
+  },
+  {
+    "arm": "B",
+    "effort": "medium",
+    "task": "locate",
+    "ok": true,
+    "requests": 5,
+    "tokens": 14471,
+    "errors": 0,
+    "elapsed_ms": 23426,
+    "counts_called": true,
+    "inner_calls": {
+      "ls": 3,
+      "grep": 1,
+      "read": 3,
+      "write": 1
+    }
+  },
+  {
+    "arm": "B",
+    "effort": "medium",
+    "task": "tally",
+    "ok": true,
+    "requests": 3,
+    "tokens": 8712,
+    "errors": 0,
+    "elapsed_ms": 20132,
+    "counts_called": true,
+    "inner_calls": {
+      "ls": 2,
+      "grep": 1,
+      "write": 1
+    }
+  },
+  {
+    "arm": "A",
+    "effort": "low",
+    "task": "locate",
+    "ok": true,
+    "requests": 5,
+    "tokens": 13523,
+    "errors": 0,
+    "elapsed_ms": 24399,
+    "counts_called": false,
+    "inner_calls": {
+      "grep": 1,
+      "ls": 2,
+      "read": 3,
+      "write": 1
+    }
+  },
+  {
+    "arm": "A",
+    "effort": "low",
+    "task": "partial",
+    "ok": true,
+    "requests": 2,
+    "tokens": 5389,
+    "errors": 1,
+    "elapsed_ms": 13454,
+    "counts_called": false,
+    "inner_calls": {
+      "read": 2,
+      "write": 1
+    }
+  },
+  {
+    "arm": "A",
+    "effort": "medium",
+    "task": "tally",
+    "ok": true,
+    "requests": 3,
+    "tokens": 8325,
+    "errors": 0,
+    "elapsed_ms": 17162,
+    "counts_called": false,
+    "inner_calls": {
+      "ls": 2,
+      "read": 32,
+      "write": 1
+    }
+  },
+  {
+    "arm": "A",
+    "effort": "medium",
+    "task": "locate",
+    "ok": true,
+    "requests": 5,
+    "tokens": 14172,
+    "errors": 0,
+    "elapsed_ms": 17852,
+    "counts_called": false,
+    "inner_calls": {
+      "ls": 3,
+      "grep": 1,
+      "read": 3,
+      "write": 1
+    }
+  },
+  {
+    "arm": "A",
+    "effort": "medium",
+    "task": "partial",
+    "ok": true,
+    "requests": 2,
+    "tokens": 5496,
+    "errors": 1,
+    "elapsed_ms": 10922,
+    "counts_called": false,
+    "inner_calls": {
+      "read": 2,
+      "write": 1
+    }
+  },
+  {
+    "arm": "B",
+    "effort": "low",
+    "task": "partial",
+    "ok": true,
+    "requests": 3,
+    "tokens": 8437,
+    "errors": 1,
+    "elapsed_ms": 15044,
+    "counts_called": true,
+    "inner_calls": {
+      "grep": 2,
+      "write": 1
+    }
+  },
+  {
+    "arm": "B",
+    "effort": "low",
+    "task": "locate",
+    "ok": true,
+    "requests": 5,
+    "tokens": 14466,
+    "errors": 0,
+    "elapsed_ms": 19170,
+    "counts_called": true,
+    "inner_calls": {
+      "ls": 3,
+      "grep": 1,
+      "find": 1,
+      "read": 3,
+      "write": 1
+    }
+  },
+  {
+    "arm": "C",
+    "effort": "low",
+    "task": "locate",
+    "ok": true,
+    "requests": 6,
+    "tokens": 18538,
+    "errors": 2,
+    "elapsed_ms": 25087,
+    "counts_called": false,
+    "inner_calls": {
+      "ls": 3,
+      "grep": 2,
+      "find": 1,
+      "read": 3,
+      "write": 1
+    }
+  },
+  {
+    "arm": "C",
+    "effort": "low",
+    "task": "partial",
+    "ok": true,
+    "requests": 2,
+    "tokens": 5590,
+    "errors": 1,
+    "elapsed_ms": 12759,
+    "counts_called": true,
+    "inner_calls": {
+      "grep": 2,
+      "write": 1
+    }
+  },
+  {
+    "arm": "C",
+    "effort": "low",
+    "task": "tally",
+    "ok": true,
+    "requests": 2,
+    "tokens": 5639,
+    "errors": 0,
+    "elapsed_ms": 10311,
+    "counts_called": true,
+    "inner_calls": {
+      "grep": 1,
+      "write": 1
+    }
+  },
+  {
+    "arm": "C",
+    "effort": "medium",
+    "task": "tally",
+    "ok": true,
+    "requests": 3,
+    "tokens": 8591,
+    "errors": 0,
+    "elapsed_ms": 17179,
+    "counts_called": true,
+    "inner_calls": {
+      "grep": 1,
+      "write": 1
+    }
+  },
+  {
+    "arm": "C",
+    "effort": "medium",
+    "task": "partial",
+    "ok": true,
+    "requests": 2,
+    "tokens": 5553,
+    "errors": 1,
+    "elapsed_ms": 15509,
+    "counts_called": false,
+    "inner_calls": {
+      "read": 2,
+      "write": 1
+    }
+  },
+  {
+    "arm": "C",
+    "effort": "medium",
+    "task": "locate",
+    "ok": true,
+    "requests": 5,
+    "tokens": 14120,
+    "errors": 0,
+    "elapsed_ms": 26977,
+    "counts_called": false,
+    "inner_calls": {
+      "ls": 2,
+      "grep": 2,
+      "read": 3,
+      "write": 1
+    }
+  }
+]

@@ -49,11 +49,12 @@ for (const name of ["worker.py","process_api.py","parallel.py", "execution.py", 
 const bundles = {};
 const manifest = { createdAt: new Date().toISOString(), model, thinkingLevel, transport, promptMode, apps, runs, scenarios: selected, upstream: upstream ? path.resolve(upstream) : undefined,
 	measurement: { schema: 2, tokenizer: "o200k_base", toolTime: "union of root execution intervals", tokenScope: "visible request payload and generated output; hidden reasoning/images excluded; provider usage separate" },
-	scenarioModule, sources: {}, sourceAuthUnchanged: null };
+	scenarioModule, grepCounts: args.includes("--grep-counts"), grepIntent: args.includes("--grep-intent"), sources: {}, sourceAuthUnchanged: null };
 for (const app of apps) {
 	const source = app !== "o-pi" ? root : path.resolve(upstream);
 	const bundle = path.join(base, `${app}.mjs`);
-	const built = await build({ metafile: true, stdin: { contents: `${scenarioModule ? `export { scenarios } from ${JSON.stringify(fileURLToPath(new URL(scenarioModule, import.meta.url)))};` : ""}
+	const plugins = app === "pimoon" && args.includes("--grep-counts") ? [(await import("./benchmark/grep-agent-plugin.mjs")).grepAgentPlugin(args.includes("--grep-intent"))] : [];
+	const built = await build({ plugins, metafile: true, stdin: { contents: `${scenarioModule ? `export { scenarios } from ${JSON.stringify(fileURLToPath(new URL(scenarioModule, import.meta.url)))};` : ""}
 export { default as fileTools } from ${JSON.stringify(path.join(source, "src/harness/extensions/file-tools.ts"))};
 export { default as systemPrompt } from ${JSON.stringify(path.join(source, "src/harness/extensions/system-prompt.ts"))};
 export { estimateRequestTokens, estimateResponseTokens, summarizeTokenAccounting, textTokens } from ${JSON.stringify(path.join(root, "src/pimoon/token-accounting.ts"))};

@@ -18,8 +18,6 @@ const { FileToolsHost } = await import(base+'runtime/host.ts');
 const { buildScopeInventory } = await import(base+'grep/inventory.ts');
 const { scanInventoryText } = await import(base+'grep/text-scanner.ts');
 const { createQueryPlan } = await import(base+'grep/query-plan.ts');
-const { GrepLineMatcher } = await import(base+'grep/regex-matcher.ts');
-const { FILE_SCAN_CONCURRENCY } = await import(base+'grep/scan-budget.ts');
 const host = new FileToolsHost();
 const ctx = await host.open({cwd:work,sessionId:'count-research'});
 assert.notEqual(ctx.status,'failed');
@@ -27,25 +25,8 @@ async function inventory(paths, maxSearchBytes=10000000) {
   const inv=await buildScopeInventory({paths},{...ctx,maxDepth:20,maxEntries:10000,maxSearchBytes});
   assert.notEqual(inv.status,'failed'); return inv;
 }
-// 一项文件读到结尾才发布计数。范围和读取的不完整信息不折算成零。
-async function count(inv, plan) {
-  const matcher = new GrepLineMatcher(plan.regex,plan.queryMode==='literal');
-  const errors=inv.scopeErrors.map(e=>({path:e.path,code:e.error.code})), counts=new Map();
-  async function scan(f) {
-    const opened=await ctx.filesystem.content.scanLines(f.ref,{expectedSnapshot:f.snapshot});
-    if(!opened.ok) return {error:opened.error.code};
-    let n=0, pending=[], chars=0;
-    async function flush(){const hits=await matcher.match(pending,ctx.operation.signal); for(const h of hits) if(h!==undefined) n++; pending=[]; chars=0;}
-    try {for await(const line of opened.value){if(!line.ok)return {error:line.error.code}; pending.push(line.value.text); chars+=line.value.text.length; if(pending.length>=256||chars>=65536) await flush();}
-      if(pending.length) await flush(); return {n};
-    }finally{await opened.value.close();}
-  }
-  try {for(let i=0;i<inv.files.length;i+=FILE_SCAN_CONCURRENCY){const batch=inv.files.slice(i,i+FILE_SCAN_CONCURRENCY);
-    const results=await Promise.allSettled(batch.map(scan));
-    for(const [j,r] of results.entries()){if(r.status==='rejected') throw r.reason; const v=r.value; if(v.error) errors.push({path:batch[j].path,code:v.error}); else if(v.n) counts.set(batch[j].path,v.n);}
-  }}finally{matcher.dispose();}
-  return {counts:Object.fromEntries(counts),errors,reasons:inv.truncationReasons,skipped:inv.skipped,complete:!(errors.length||inv.truncationReasons.length||inv.incomplete.length||Object.values(inv.skipped).some(Boolean))};
-}
+const { countScan } = await import("./grep-agent-counts.mjs");
+const count = (inv, plan) => countScan(inv, plan, ctx);
 const rows=[];
 try {
   await fs.writeFile(path.join(work,'a.txt'),'needle needle\r\n'.repeat(10020)+'尾 needle');

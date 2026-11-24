@@ -33,6 +33,10 @@ const credentials = {
 	async delete() { throw new Error("订阅测试禁止删除凭据"); },
 };
 const modelRuntime = await ModelRuntime.create({ credentials, modelsStorePath: path.join(agentDir, "models-store.json"), modelsPath: path.join(agentDir, "models.json"), allowModelNetwork: false });
+if (app === "pimoon") {
+	const { pimoonCodexProvider } = await import("../../src/pimoon/codex-models.ts");
+	modelRuntime.registerNativeProvider(pimoonCodexProvider());
+}
 const model = modelRuntime.getModel("openai-codex", modelId);
 if (!model) throw new Error(`模型不在 pimoon 目录中: ${modelId}`);
 const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 };
@@ -51,6 +55,7 @@ factories.push({ name: "stream-probe", factory(pi) {
 				tools: (payload.tools?.length ?? 0) + (payload.input ?? []).reduce((total, item) => total + (["additional_tools", "tool_search_output"].includes(item.type) ? item.tools?.length ?? 0 : 0), 0),
 				hasCodeAct: typeof payload.instructions === "string" && /<execute[ >]/u.test(payload.instructions) && payload.instructions.includes("execute_result") };
 			trace.accounting.input = estimateRequestTokens(payload);
+			if (model.id === "gpt-6.2-sol" && trace.payload.effort !== thinkingLevel) throw new Error("实际推理档位与实验不符");
 			if (payload.model !== model.id || !trace.accounting.input || trace.accounting.input.tool_definitions <= 0)
 				throw new Error("模型或工具计量不完整，拒绝无效对测");
 			const declarations = [...(payload.tools ?? []), ...(payload.input ?? []).flatMap(item => item.tools ?? [])];
