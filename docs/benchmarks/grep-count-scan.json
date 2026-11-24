@@ -1,0 +1,130 @@
+{
+  "rows": [
+    {
+      "q": "needle",
+      "A": [
+        29.35,
+        27.3,
+        25.75,
+        28.39
+      ],
+      "B": [
+        13.46,
+        12.49,
+        11.18,
+        9.25
+      ],
+      "stored": 10000,
+      "dropped": 23,
+      "counts": {
+        "a.txt": 10021,
+        "b.txt": 2
+      }
+    },
+    {
+      "q": "尾",
+      "A": [
+        16.42,
+        10.99,
+        15.25,
+        12.43
+      ],
+      "B": [
+        7.71,
+        10.08,
+        9.49,
+        7.7
+      ],
+      "stored": 1,
+      "dropped": 0,
+      "counts": {
+        "a.txt": 1
+      }
+    },
+    {
+      "q": "absent",
+      "A": [
+        21.62,
+        22.34,
+        21.12,
+        24.33
+      ],
+      "B": [
+        10.9,
+        7.93,
+        14.58,
+        6.95
+      ],
+      "stored": 0,
+      "dropped": 0,
+      "counts": {}
+    },
+    {
+      "q": "^needle",
+      "A": [
+        62.73,
+        54.77,
+        64.21,
+        51.11
+      ],
+      "B": [
+        40.6,
+        42.48,
+        42.41,
+        45.04
+      ],
+      "stored": 10000,
+      "dropped": 22,
+      "counts": {
+        "a.txt": 10020,
+        "b.txt": 2
+      }
+    }
+  ],
+  "missing": {
+    "counts": {
+      "b.txt": 2
+    },
+    "errors": [
+      {
+        "path": "missing.txt",
+        "code": "PATH_NOT_FOUND"
+      }
+    ],
+    "reasons": [],
+    "skipped": {},
+    "complete": false
+  },
+  "limited": {
+    "counts": {},
+    "errors": [],
+    "reasons": [
+      "byte_limit"
+    ],
+    "skipped": {},
+    "complete": false
+  },
+  "changed": {
+    "counts": {
+      "a.txt": 10021
+    },
+    "errors": [
+      {
+        "path": "b.txt",
+        "code": "changed-during-read"
+      }
+    ],
+    "reasons": [],
+    "skipped": {},
+    "complete": false
+  },
+  "special": {
+    "counts": {
+      "__proto__": 1
+    },
+    "errors": [],
+    "reasons": [],
+    "skipped": {},
+    "complete": true
+  }
+}
