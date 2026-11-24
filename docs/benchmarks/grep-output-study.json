@@ -1,0 +1,650 @@
+{
+  "source": "9b63736c550fb1a48dd2bd9b89a4434d3b4bd7db",
+  "rows": [
+    {
+      "scope": "src/harness/file-tools/grep",
+      "query": "return",
+      "corpus_files": 22,
+      "files": 20,
+      "hits": 267,
+      "bytes": {
+        "lines": 25876,
+        "counts": 884,
+        "files": 833
+      },
+      "ms": {
+        "counts": [
+          36.93,
+          35.236,
+          29.461,
+          29.82,
+          35.674,
+          33.761
+        ],
+        "files": [
+          31.892,
+          37.044,
+          33.681,
+          29.611,
+          34.279,
+          31.697
+        ],
+        "lines": [
+          36.102,
+          36.354,
+          33.693,
+          34.971,
+          32.043,
+          29.939
+        ]
+      },
+      "pimoon_projection": {
+        "file_set_exact": false,
+        "visible_counts_exact": false,
+        "truncated": true
+      }
+    },
+    {
+      "scope": "src/harness/file-tools/grep",
+      "query": "readonly",
+      "corpus_files": 22,
+      "files": 18,
+      "hits": 253,
+      "bytes": {
+        "lines": 23299,
+        "counts": 788,
+        "files": 744
+      },
+      "ms": {
+        "counts": [
+          34.524,
+          34.898,
+          33.774,
+          35.557,
+          29.216,
+          30.839
+        ],
+        "files": [
+          30.2,
+          36.156,
+          33.343,
+          34.767,
+          29.783,
+          46.14
+        ],
+        "lines": [
+          34.097,
+          31.701,
+          33.246,
+          34.965,
+          32.331,
+          38.209
+        ]
+      },
+      "pimoon_projection": {
+        "file_set_exact": false,
+        "visible_counts_exact": false,
+        "truncated": true
+      }
+    },
+    {
+      "scope": "src/harness/file-tools/grep",
+      "query": "GrepTool",
+      "corpus_files": 22,
+      "files": 1,
+      "hits": 1,
+      "bytes": {
+        "lines": 66,
+        "counts": 41,
+        "files": 39
+      },
+      "ms": {
+        "counts": [
+          33.049,
+          32.923,
+          35.566,
+          34.778,
+          35.601,
+          36.062
+        ],
+        "files": [
+          31.93,
+          35.787,
+          34.43,
+          32.705,
+          34.019,
+          33.837
+        ],
+        "lines": [
+          30.359,
+          34.911,
+          35.64,
+          31.288,
+          33.23,
+          38.03
+        ]
+      },
+      "pimoon_projection": {
+        "file_set_exact": true,
+        "visible_counts_exact": false,
+        "truncated": false
+      }
+    },
+    {
+      "scope": "src/harness/file-tools/grep",
+      "query": "totalHits",
+      "corpus_files": 22,
+      "files": 4,
+      "hits": 17,
+      "bytes": {
+        "lines": 1483,
+        "counts": 176,
+        "files": 167
+      },
+      "ms": {
+        "counts": [
+          29.266,
+          28.684,
+          32.994,
+          32.81,
+          36.856,
+          32.669
+        ],
+        "files": [
+          37.689,
+          33.271,
+          34.993,
+          33.792,
+          31.303,
+          41.145
+        ],
+        "lines": [
+          35.929,
+          29.071,
+          31.29,
+          34.388,
+          33.476,
+          34.132
+        ]
+      },
+      "pimoon_projection": {
+        "file_set_exact": true,
+        "visible_counts_exact": false,
+        "truncated": false
+      }
+    },
+    {
+      "scope": "src/harness/file-tools/grep",
+      "query": "absent_q9f01",
+      "corpus_files": 22,
+      "files": 0,
+      "hits": 0,
+      "bytes": {
+        "lines": 0,
+        "counts": 0,
+        "files": 0
+      },
+      "ms": {
+        "counts": [
+          52.799,
+          38.247,
+          38.309,
+          34.668,
+          34.551,
+          36.951
+        ],
+        "files": [
+          54.145,
+          40.901,
+          40.145,
+          33.677,
+          34.433,
+          48.446
+        ],
+        "lines": [
+          46.017,
+          35.839,
+          33.559,
+          30.453,
+          35.057,
+          42.214
+        ]
+      },
+      "pimoon_projection": {
+        "file_set_exact": true,
+        "visible_counts_exact": true,
+        "truncated": false
+      }
+    },
+    {
+      "scope": "src/pimoon/codeact",
+      "query": "return",
+      "corpus_files": 15,
+      "files": 12,
+      "hits": 110,
+      "bytes": {
+        "lines": 18119,
+        "counts": 417,
+        "files": 390
+      },
+      "ms": {
+        "counts": [
+          47.226,
+          34.195,
+          33.863,
+          32.956,
+          31.448,
+          34.797
+        ],
+        "files": [
+          37.508,
+          38.436,
+          30.365,
+          32.224,
+          31.182,
+          36.175
+        ],
+        "lines": [
+          39.578,
+          40.762,
+          31.346,
+          34.457,
+          30.748,
+          31.123
+        ]
+      },
+      "pimoon_projection": {
+        "file_set_exact": false,
+        "visible_counts_exact": false,
+        "truncated": true
+      }
+    },
+    {
+      "scope": "src/pimoon/codeact",
+      "query": "readonly",
+      "corpus_files": 15,
+      "files": 3,
+      "hits": 4,
+      "bytes": {
+        "lines": 498,
+        "counts": 96,
+        "files": 90
+      },
+      "ms": {
+        "counts": [
+          34.436,
+          37.993,
+          38.84,
+          38.365,
+          48.838,
+          43.263
+        ],
+        "files": [
+          44.536,
+          38.236,
+          41.291,
+          39.817,
+          45.521,
+          44.03
+        ],
+        "lines": [
+          40.106,
+          40.441,
+          37.905,
+          40.337,
+          40.385,
+          44.049
+        ]
+      },
+      "pimoon_projection": {
+        "file_set_exact": true,
+        "visible_counts_exact": false,
+        "truncated": false
+      }
+    },
+    {
+      "scope": "src/pimoon/codeact",
+      "query": "parallel",
+      "corpus_files": 15,
+      "files": 3,
+      "hits": 9,
+      "bytes": {
+        "lines": 3912,
+        "counts": 110,
+        "files": 104
+      },
+      "ms": {
+        "counts": [
+          32.359,
+          43.139,
+          37.744,
+          38.507,
+          40.754,
+          63.344
+        ],
+        "files": [
+          38.752,
+          45.055,
+          43.872,
+          41.234,
+          40.826,
+          56.473
+        ],
+        "lines": [
+          39.072,
+          47.578,
+          39.281,
+          40.524,
+          37.712,
+          52.174
+        ]
+      },
+      "pimoon_projection": {
+        "file_set_exact": true,
+        "visible_counts_exact": false,
+        "truncated": false
+      }
+    },
+    {
+      "scope": "src/pimoon/codeact",
+      "query": "execute",
+      "corpus_files": 15,
+      "files": 8,
+      "hits": 34,
+      "bytes": {
+        "lines": 9669,
+        "counts": 271,
+        "files": 254
+      },
+      "ms": {
+        "counts": [
+          52.257,
+          54.443,
+          47.461,
+          54.787,
+          41.783,
+          44.049
+        ],
+        "files": [
+          58.841,
+          59.225,
+          44.992,
+          56.201,
+          53.681,
+          47.578
+        ],
+        "lines": [
+          55.817,
+          59.483,
+          56.166,
+          68.984,
+          54.905,
+          39.135
+        ]
+      },
+      "pimoon_projection": {
+        "file_set_exact": true,
+        "visible_counts_exact": false,
+        "truncated": false
+      }
+    },
+    {
+      "scope": "src/pimoon/codeact",
+      "query": "absent_q9f01",
+      "corpus_files": 15,
+      "files": 0,
+      "hits": 0,
+      "bytes": {
+        "lines": 0,
+        "counts": 0,
+        "files": 0
+      },
+      "ms": {
+        "counts": [
+          42.31,
+          40.68,
+          50.433,
+          48.833,
+          44.737,
+          42.23
+        ],
+        "files": [
+          49.763,
+          53.193,
+          42.844,
+          54.452,
+          51.068,
+          38.819
+        ],
+        "lines": [
+          52.588,
+          48.41,
+          46.777,
+          46.382,
+          46.683,
+          43.017
+        ]
+      },
+      "pimoon_projection": {
+        "file_set_exact": true,
+        "visible_counts_exact": true,
+        "truncated": false
+      }
+    },
+    {
+      "scope": "src/harness/web-tools",
+      "query": "return",
+      "corpus_files": 52,
+      "files": 46,
+      "hits": 655,
+      "bytes": {
+        "lines": 74758,
+        "counts": 2292,
+        "files": 2176
+      },
+      "ms": {
+        "counts": [
+          42.579,
+          46.526,
+          45.788,
+          40.666,
+          45.727,
+          40.743
+        ],
+        "files": [
+          47.396,
+          40.007,
+          40.832,
+          46.685,
+          39.73,
+          45.166
+        ],
+        "lines": [
+          44.187,
+          44.571,
+          43.994,
+          45.133,
+          44.904,
+          46.493
+        ]
+      },
+      "pimoon_projection": {
+        "file_set_exact": false,
+        "visible_counts_exact": false,
+        "truncated": true
+      }
+    },
+    {
+      "scope": "src/harness/web-tools",
+      "query": "readonly",
+      "corpus_files": 52,
+      "files": 15,
+      "hits": 37,
+      "bytes": {
+        "lines": 4712,
+        "counts": 752,
+        "files": 722
+      },
+      "ms": {
+        "counts": [
+          43.232,
+          45.316,
+          49.295,
+          50.163,
+          39.745,
+          42.163
+        ],
+        "files": [
+          41.358,
+          39.747,
+          53.942,
+          52.187,
+          45.318,
+          34.251
+        ],
+        "lines": [
+          44.899,
+          41.302,
+          40.139,
+          44.253,
+          36.475,
+          39.282
+        ]
+      },
+      "pimoon_projection": {
+        "file_set_exact": true,
+        "visible_counts_exact": false,
+        "truncated": true
+      }
+    },
+    {
+      "scope": "src/harness/web-tools",
+      "query": "fetch",
+      "corpus_files": 52,
+      "files": 19,
+      "hits": 108,
+      "bytes": {
+        "lines": 13531,
+        "counts": 911,
+        "files": 869
+      },
+      "ms": {
+        "counts": [
+          41.13,
+          46.192,
+          34.481,
+          40.388,
+          40.369,
+          39.844
+        ],
+        "files": [
+          40.485,
+          38.296,
+          40.145,
+          37.811,
+          34.371,
+          40.943
+        ],
+        "lines": [
+          39.268,
+          41.493,
+          40.591,
+          38.901,
+          39.523,
+          42.372
+        ]
+      },
+      "pimoon_projection": {
+        "file_set_exact": false,
+        "visible_counts_exact": false,
+        "truncated": true
+      }
+    },
+    {
+      "scope": "src/harness/web-tools",
+      "query": "https:",
+      "corpus_files": 52,
+      "files": 8,
+      "hits": 10,
+      "bytes": {
+        "lines": 1203,
+        "counts": 391,
+        "files": 375
+      },
+      "ms": {
+        "counts": [
+          39.812,
+          42.554,
+          40.22,
+          37.898,
+          37.175,
+          36.579
+        ],
+        "files": [
+          40.279,
+          37.645,
+          41.242,
+          43.897,
+          36.258,
+          34.056
+        ],
+        "lines": [
+          41.242,
+          40.941,
+          41.127,
+          38.507,
+          32.683,
+          39.026
+        ]
+      },
+      "pimoon_projection": {
+        "file_set_exact": true,
+        "visible_counts_exact": true,
+        "truncated": false
+      }
+    },
+    {
+      "scope": "src/harness/web-tools",
+      "query": "absent_q9f01",
+      "corpus_files": 52,
+      "files": 0,
+      "hits": 0,
+      "bytes": {
+        "lines": 0,
+        "counts": 0,
+        "files": 0
+      },
+      "ms": {
+        "counts": [
+          33.744,
+          42.671,
+          42.379,
+          44.587,
+          39.048,
+          43.65
+        ],
+        "files": [
+          38.696,
+          45.616,
+          41.831,
+          41.213,
+          42.416,
+          68.983
+        ],
+        "lines": [
+          35.749,
+          44.486,
+          44.506,
+          42.216,
+          40.403,
+          45.313
+        ]
+      },
+      "pimoon_projection": {
+        "file_set_exact": true,
+        "visible_counts_exact": true,
+        "truncated": false
+      }
+    }
+  ]
+}
