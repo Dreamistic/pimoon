@@ -8,7 +8,8 @@ const items = Type.Array(text, { maxItems: 200 });
 const kind = Type.Union([Type.Literal("implement"), Type.Literal("review"), Type.Literal("research")]);
 export const briefSchema = object({ goal: text, acceptance: items, constraints: items, kind: Type.Optional(kind), docs: Type.Optional(items) });
 const model = Type.Optional(Type.String({ minLength: 1, maxLength: 1024 }));
-export const submitSchema = object({ model, cwd: Type.String({ minLength: 1, maxLength: 4096 }), ...briefSchema.properties, title: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })) });
+const thinking = Type.Optional(Type.Union([Type.Literal("low"), Type.Literal("medium"), Type.Literal("high")]));
+export const submitSchema = object({ model, thinking, cwd: Type.String({ minLength: 1, maxLength: 4096 }), ...briefSchema.properties, title: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })) });
 export const messageSchema = object({ text });
 export const reviewSchema = object({ verdict: Type.Union([Type.Literal("accepted"), Type.Literal("rejected")]), feedback: Type.Optional(text) });
 export const dialogSchema = object({ value: Type.Union([Type.String({ maxLength: 64000 }), Type.Null()]), feedback: Type.Optional(Type.String({ maxLength: 2000 })),
@@ -18,19 +19,19 @@ const nullableText = Type.Union([Type.String({ maxLength: 64000 }), Type.Null()]
 const baseline = object({ head: nullableText, dirty: Type.Boolean() });
 const round = Type.Integer({ minimum: 1 });
 const legacyDelivery = object({ ...deliverySchema.properties, head: nullableText, at: text });
-const deliveryRecord = object({ ...legacyDelivery.properties, id: text, round, base: baseline,
+const deliveryRecord = object({ ...legacyDelivery.properties, model, thinking: Type.Optional(text), id: text, round, base: baseline,
 	commits: items, diffstat: Type.String(), truncated: Type.Boolean(), evidenceAvailable: Type.Boolean() });
 const verdictRecord = object({ ...reviewSchema.properties, at: text });
 const legacyTask = object({ id: text, sessionFile: text, cwd: text, repository: text, createdAt: text, brief: briefSchema, base: baseline,
 	delivery: Type.Union([legacyDelivery, Type.Null()]), verdict: Type.Union([verdictRecord, Type.Null()]), cancelled: Type.Boolean(), lastError: nullableText,
 	history: Type.Array(object({ delivery: legacyDelivery, feedback: text, at: text })),
 });
-const taskSchema = object({ ...legacyTask.properties, model, round, roundBase: baseline, queued: Type.Boolean(),
-	delivery: Type.Union([deliveryRecord, Type.Null()]), history: Type.Array(object({ delivery: deliveryRecord, model, nextModel: model, verdict: reviewSchema.properties.verdict, feedback: Type.String(), at: text })),
+const taskSchema = object({ ...legacyTask.properties, model, thinking: Type.Optional(text), round, roundBase: baseline, queued: Type.Boolean(),
+	delivery: Type.Union([deliveryRecord, Type.Null()]), history: Type.Array(object({ delivery: deliveryRecord, model, thinking: Type.Optional(text), nextThinking: thinking, nextModel: model, verdict: reviewSchema.properties.verdict, feedback: Type.String(), at: text })),
 });
 export const tasksSchema = Type.Array(taskSchema, { maxItems: 10000 });
 export const parseLegacy = parseBridge<Static<typeof legacyTask>[]>(Type.Array(legacyTask, { maxItems: 10000 }));
-const sendSchema = object({ model, text: Type.Optional(text), expectedDeliveryId: Type.Optional(text), verdict: Type.Optional(reviewSchema.properties.verdict) });
+const sendSchema = object({ model, thinking, text: Type.Optional(text), expectedDeliveryId: Type.Optional(text), verdict: Type.Optional(reviewSchema.properties.verdict) });
 export const parseSend = parseBridge<Static<typeof sendSchema>>(sendSchema);
 export type BridgeTask = Static<typeof taskSchema>;
 export type BridgeSubmit = Static<typeof submitSchema>;
@@ -48,6 +49,6 @@ export function parseBridge<T>(schema: object): (value: unknown) => T {
 }
 export const parseSubmit = parseBridge<BridgeSubmit>(submitSchema);
 export const parseMessage = parseBridge<Static<typeof messageSchema>>(messageSchema);
-export const parseReview = parseBridge<BridgeReview & { model?: string }>(object({ ...reviewSchema.properties, model }));
+export const parseReview = parseBridge<BridgeReview & Pick<BridgeSubmit, "model" | "thinking">>(object({ ...reviewSchema.properties, model, thinking }));
 export const parseDialog = parseBridge<BridgeDialogReply>(dialogSchema);
 export const parseDelivery = parseBridge<BridgeDelivery>(deliverySchema);

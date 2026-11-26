@@ -1,6 +1,8 @@
 import path from "node:path";
 import { mkdir, realpath, stat, unlink, writeFile } from "node:fs/promises";
 import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai/compat";
+import { pimoonCodexProvider } from "../../../pimoon/codex-models.ts";
 import type { GuiHost } from "../host.ts";
 import type { GuiClient } from "../client.ts";
 import { MutationQueue } from "../../../harness/filesystem/platform/node/mutation-queue.ts";
@@ -13,16 +15,23 @@ import { taskSnapshot } from "./snapshot.ts";
 import { BridgeError, parseSubmit, parseMessage, parseSend, parseReview, parseDialog, parseDelivery, type BridgeTask } from "./schema.ts";
 
 const key = (value: string) => process.platform === "win32" ? value.toLowerCase() : value;
+const settings = (model?: string, thinking?: string) => ({ ...(model ? { model } : {}), ...(thinking ? { thinking } : {}) });
 const finished = (state: string) => ["lost", "accepted", "cancelled"].includes(state);
-async function checkedModel(input: string, signal: AbortSignal): Promise<string> {
+async function modelRuntime(signal: AbortSignal) {
 	const runtime = await ModelRuntime.create({ allowModelNetwork: false, signal });
-	const models = runtime.getModels();
+	runtime.registerNativeProvider(pimoonCodexProvider());
+	return runtime;
+}
+const available = (runtime: ModelRuntime) => runtime.getModels().filter(m => runtime.hasConfiguredAuth(m.provider)).map(m => ({ id: `${m.provider}/${m.id}`, name: m.name }));
+async function checkedModel(input: string, signal: AbortSignal, thinking?: string): Promise<string> {
+	const runtime = await modelRuntime(signal), models = runtime.getModels();
 	const exact = models.find(m => `${m.provider}/${m.id}` === input);
 	const matches = exact ? [exact] : models.filter(m => m.id === input);
 	const model = matches[0];
-	if (!model) throw new BridgeError(400, `模型不存在：${input}`);
+	if (!model) throw new BridgeError(400, `模型不存在：${input}；可用：${available(runtime).map(m => m.id).join(", ")}`);
 	if (matches.length !== 1) throw new BridgeError(400, `模型 ID 不唯一，请指定 provider/id：${input}`);
 	if (!runtime.hasConfiguredAuth(model.provider)) throw new BridgeError(400, `模型服务未配置凭据：${model.provider}`);
+	if (thinking && !getSupportedThinkingLevels(model).some(level => level === thinking)) throw new BridgeError(400, `模型不支持思考档位 ${thinking}：${input}`);
 	return `${model.provider}/${model.id}`;
 }
 export class BridgeTasks {
@@ -52,6 +61,7 @@ export class BridgeTasks {
 	private serial<T>(operation: () => Promise<T>): Promise<T> {
 		return this.mutations.run(this.directory, this.lifetime.signal, async () => { this.assertOpen(); return operation(); });
 	}
+	async models() { this.assertOpen(); return available(await modelRuntime(this.lifetime.signal)); }
 	async get(id: string) { this.assertOpen(); return taskSnapshot(this.record(id), this.host.sessions.get(id)); }
 	async list() { this.assertOpen(); return Promise.all(this.store.tasks.map(task => taskSnapshot(task, this.host.sessions.get(task.id)))); }
 	polled(): void { this.lastPoll = Date.now(); }
@@ -81,7 +91,7 @@ export class BridgeTasks {
 			const cwd = await realpath(input.cwd);
 			if (!(await stat(cwd)).isDirectory()) throw new BridgeError(400, "工作目录不是文件夹。");
 			const root = await gitRoot(cwd, this.lifetime.signal), repository = root ? await realpath(root) : cwd;
-			const model = input.model && await checkedModel(input.model, this.lifetime.signal);
+			const model = input.model && await checkedModel(input.model, this.lifetime.signal, input.thinking);
 			const manager = SessionManager.create(cwd);
 			manager.appendSessionInfo(`delegate: ${input.title ?? input.goal.slice(0, 80)}`);
 			const sessionFile = manager.getSessionFile(), header = manager.getHeader();
@@ -90,7 +100,7 @@ export class BridgeTasks {
 			await mkdir(path.dirname(sessionFile), { recursive: true });
 			await writeFile(sessionFile, [header, ...manager.getEntries()].map(entry => JSON.stringify(entry)).join("\n") + "\n", { flag: "wx", mode: 0o600 });
 			const task: BridgeTask = { id: manager.getSessionId(), sessionFile, cwd, repository, createdAt: new Date().toISOString(),
-				...(model ? { model } : {}),
+				...(model ? { model } : {}), ...(input.thinking ? { thinking: input.thinking } : {}),
 				brief: { goal: input.goal, acceptance: input.acceptance, constraints: input.constraints, kind: input.kind ?? "implement", docs: input.docs ?? [] },
 				queued: true, round: 1, base: { head: null, dirty: false }, roundBase: { head: null, dirty: false },
 				delivery: null, verdict: null, cancelled: false, history: [], lastError: null };
@@ -154,9 +164,16 @@ export class BridgeTasks {
 				const model = services.modelRuntime.getModels().find(m => `${m.provider}/${m.id}` === task.model);
 				if (!model) throw new Error(`模型不存在：${task.model}`);
 				await agent.setModel(model, { persist: false });
-			} else if (!task.model && current) {
-				await this.store.change(tasks => { const record = tasks.find(t => t.id === task.id); if (record && !record.model) record.model = current; });
 			}
+			if (task.thinking && task.thinking !== agent.thinkingLevel) {
+				const level = agent.getAvailableThinkingLevels().find(level => level === task.thinking);
+				if (!level) throw new Error(`模型不支持思考档位 ${task.thinking}`);
+				agent.setThinkingLevel(level, { persist: false });
+			}
+			if (!task.model || !task.thinking) await this.store.change(tasks => {
+				const record = tasks.find(t => t.id === task.id && t.round === task.round);
+				if (record) { if (agent.model) record.model ??= `${agent.model.provider}/${agent.model.id}`; record.thinking ??= agent.thinkingLevel; }
+			});
 			// abort 无法撤回已等待启动的 Promise；恢复后必须再检查任务是否仍允许入场。
 			if (this.closed || this.record(task.id).round !== task.round || this.record(task.id).cancelled || this.record(task.id).verdict?.verdict === "accepted") return;
 			await this.client.dispatch({ action: "prompt", text, images: [], behavior: "steer" }, task.id);
@@ -202,15 +219,15 @@ export class BridgeTasks {
 	}
 	review(id: string, value: unknown): Promise<void> {
 		const input = parseReview(value);
-		return this.transition(id, input.verdict, input.feedback, undefined, true, input.model);
+		return this.transition(id, input.verdict, input.feedback, undefined, true, input.model, input.thinking);
 	}
 	send(id: string, value: unknown) {
-		const { verdict, text, expectedDeliveryId, model } = parseSend(value);
+		const { verdict, text, expectedDeliveryId, model, thinking } = parseSend(value);
 		if (verdict && !expectedDeliveryId) throw new BridgeError(400, "裁决需要 expectedDeliveryId。");
-		return this.transition(id, verdict, text, expectedDeliveryId, false, model);
+		return this.transition(id, verdict, text, expectedDeliveryId, false, model, thinking);
 	}
-	private transition(id: string, verdict: "accepted" | "rejected" | undefined, text: string | undefined, expected: string | undefined, legacy: boolean, model?: string) {
-		if (model && !(verdict && text && (!legacy || verdict === "rejected"))) throw new BridgeError(400, "仅开启下一轮时可指定模型。");
+	private transition(id: string, verdict: "accepted" | "rejected" | undefined, text: string | undefined, expected: string | undefined, legacy: boolean, model?: string, thinking?: "low" | "medium" | "high") {
+		if ((model || thinking) && !(verdict && text && (!legacy || verdict === "rejected"))) throw new BridgeError(400, "仅开启下一轮时可指定模型或思考档位。");
 		if ((!verdict || verdict === "rejected") && !text?.trim()) throw new BridgeError(400, "缺少消息或打回意见。");
 		if (text && (!text.trim() || (!legacy && /^\s*[!/]/u.test(text)))) throw new BridgeError(400, "需要普通文本。");
 		return this.serial(async () => {
@@ -219,12 +236,14 @@ export class BridgeTasks {
 			if (!verdict && text) { this.launch(task, text); return; }
 			if (!verdict || !delivery || (await this.get(id)).state !== "delivered" || this.inFlight.has(id)) throw new BridgeError(409, "当前没有空闲的待验收交付。", id);
 			const at = new Date().toISOString(), next = !!text && (!legacy || verdict === "rejected");
-			const nextModel = model && await checkedModel(model, this.lifetime.signal);
+			const target = model ?? task.model;
+			const nextModel = (model || thinking) && target ? await checkedModel(target, this.lifetime.signal, thinking ?? task.thinking) : undefined;
 			const base = next ? await this.baseline(task.cwd) : task.roundBase;
 			await this.store.change(tasks => {
 				const current = tasks.find(t => t.id === id); if (!current) throw new BridgeError(404, "任务不存在。");
-				current.history.push({ delivery, verdict, feedback: text ?? "", at, ...(current.model ? { model: current.model } : {}), ...(nextModel ? { nextModel } : {}) });
+				current.history.push({ delivery, verdict, feedback: text ?? "", at, ...settings(delivery.model ?? current.model, delivery.thinking ?? current.thinking), ...(model && nextModel ? { nextModel } : {}), ...(thinking ? { nextThinking: thinking } : {}) });
 				if (nextModel) current.model = nextModel;
+				if (thinking) current.thinking = thinking;
 				current.verdict = { verdict, ...(text ? { feedback: text } : {}), at };
 				if (next) { current.delivery = null; current.verdict = null; current.lastError = null; current.round++; current.roundBase = base; }
 			});
@@ -252,7 +271,10 @@ export class BridgeTasks {
 			const task = await this.live(id);
 			if (task.delivery || task.round !== round) throw new BridgeError(409, "本轮已有交付或已结束。");
 			await this.store.change(tasks => { const current = tasks.find(value => value.id === id); if (!current) throw new BridgeError(404, "任务不存在。");
-				current.delivery = { ...input, ...evidence, round, base: task.roundBase, id: `${id}:${round}`, at: new Date().toISOString() }; current.verdict = null; current.lastError = null; });
+				const agent = this.host.sessions.get(id)?.execution?.runtime.session;
+				if (agent?.model) current.model = `${agent.model.provider}/${agent.model.id}`;
+				if (agent) current.thinking = agent.thinkingLevel;
+				current.delivery = { ...input, ...evidence, ...settings(current.model, current.thinking), round, base: task.roundBase, id: `${id}:${round}`, at: new Date().toISOString() }; current.verdict = null; current.lastError = null; });
 			this.changed(id);
 		});
 	}

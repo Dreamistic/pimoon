@@ -52,6 +52,7 @@ export async function startBridgeServer(host: GuiHost, options: BridgeServerOpti
 				if (!Number.isSafeInteger(after) || after < 0 || !Number.isFinite(wait) || wait < 0 || wait > 25) throw new BridgeError(400, "无效事件游标或等待时间。");
 				send(200, await bridge.poll(after, wait, controller.signal)); return;
 			}
+			if (pathname === "/bridge/models" && request.method === "GET") { send(200, await bridge.models()); return; }
 			if (pathname === "/bridge/tasks") {
 				if (request.method === "GET") { bridge.polled(); const tasks = await bridge.list(); send(200, compact ? tasks.map(compactTask) : tasks); return; }
 				if (request.method === "POST") { send(201, await bridge.submit(await readJson(request))); return; }

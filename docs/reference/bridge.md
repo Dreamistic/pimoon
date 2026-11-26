@@ -10,21 +10,22 @@
 
 第二阶段客户端完成切换前保留旧接口。下表中的旧 `/bridge` 前缀均可换成 `/bridge/v2`，但 `messages`、`review` 在 v2 合并为 `POST /bridge/v2/tasks/:id/send`。v2 列表及详情默认精简，`?view=full` 返回完整记录和每轮报告。
 
-`send` 接受 `{text?, verdict?, expectedDeliveryId?, model?}`。裁决必须指定当前交付 ID；过期返回 409。`accepted` 关闭任务；再带 `text` 则原子归档本轮并在原会话开启下一轮。`rejected` 必须带非空意见并开启下一轮。只传 `text` 是插话，不撤销已交付报告；一轮不可重复交付。验收须等待会话空闲。旧 `review` 的 `feedback` 仍是裁决意见，不解释为通过后续跑。
+`send` 接受 `{text?, verdict?, expectedDeliveryId?, model?, thinking?}`。裁决必须指定当前交付 ID；过期返回 409。`accepted` 关闭任务；再带 `text` 则原子归档本轮并在原会话开启下一轮。`rejected` 必须带非空意见并开启下一轮。只传 `text` 是插话，不撤销已交付报告；一轮不可重复交付。验收须等待会话空闲。旧 `review` 的 `feedback` 仍是裁决意见，不解释为通过后续跑。
 
-派单可传 `model`，推荐 `provider/id`，也接受唯一的裸 ID。不填按原有项目/默认规则选择，开工后固定在任务上；不会写回项目或用户偏好。两种路由均支持 `send`；只有开启下一轮的裁决可带 `model`，旧 `review` 打回也可换模型。未知、歧义或缺少凭据均在入队或归档前返回 400。精简快照的 `model` 是当前 `provider/id`（尚未选定为 `null`）；历史的 `model` 属于已交付轮，显式换模另记 `nextModel`。
+派单和开启下一轮均可分别指定 `thinking`（`low`、`medium`、`high`）和 `model`；省略项不覆盖，普通插话不能换档。交付时固化实际模型与思考档位，历史保留本轮值及显式指定的下一轮值。派单可传 `model`，推荐 `provider/id`，也接受唯一的裸 ID。不填按原有项目/默认规则选择，开工后固定在任务上；不会写回项目或用户偏好。两种路由均支持 `send`；只有开启下一轮的裁决可带 `model`，旧 `review` 打回也可换模型。未知、歧义或缺少凭据均在入队或归档前返回 400。精简快照的 `model` 是当前 `provider/id`（尚未选定为 `null`）；历史的 `model` 属于已交付轮，显式换模另记 `nextModel`。
 
 ## 过渡期接口
 
 | 请求 | 参数 / 返回 |
 | --- | --- |
-| `POST /bridge/tasks` | `{cwd, goal, acceptance: string[], constraints: string[], title?, kind?, docs?: string[], model?: string}`；201 返回 `{id,state}` |
+| `POST /bridge/tasks` | `{cwd, goal, acceptance: string[], constraints: string[], title?, kind?, docs?: string[], model?: string, thinking?: string}`；201 返回 `{id,state}` |
+| `GET /bridge/models` | 已配置凭据的可选模型：`[{id: "provider/id", name}]` |
 | `GET /bridge/tasks` | 任务快照数组 |
 | `GET /bridge/tasks/:id` | 单个任务快照 |
 | `GET /bridge/events?after=0&wait=25` | `{epoch, seq, tasks: string[]}`；tasks 仅含变化的 ID |
 | `POST /bridge/tasks/:id/dialogs/:dialogId` | `{value, feedback?, answers?}`，value 为字符串或 null；成功 204，已结束 409 |
 | `POST /bridge/tasks/:id/messages` | `{text}`；普通文本，运行时插话、空闲时续跑；成功 204 |
-| `POST /bridge/tasks/:id/review` | `{verdict, feedback?, model?}`，verdict 为 `accepted` 或 `rejected`；打回必须有意见；成功 204 |
+| `POST /bridge/tasks/:id/review` | `{verdict, feedback?, model?, thinking?}`，verdict 为 `accepted` 或 `rejected`；打回必须有意见；成功 204 |
 | `POST /bridge/tasks/:id/cancel` | 无请求体；成功 204 |
 
 事件游标仅在当前 epoch 有意义。epoch 变化后重新列出全部任务；即使没有事件，任务查询才是状态依据。长轮询最多等待 25 秒，断开连接会释放等待。

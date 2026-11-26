@@ -30,8 +30,8 @@ async function openBridge(host: GuiHost, agentDir: string) {
 		});
 		request.on("error", reject); request.end(value);
 	});
-	const submit = async (cwd: string, model?: string) => {
-		const result = await request("POST", "/bridge/tasks", { cwd, model, goal: "检查 input.txt 并写入 output.txt", acceptance: ["文件写入正确"], constraints: ["仅隔离工作区"], title: "fixture" });
+	const submit = async (cwd: string, model?: string, thinking?: string) => {
+		const result = await request("POST", "/bridge/tasks", { cwd, model, thinking, goal: "检查 input.txt 并写入 output.txt", acceptance: ["文件写入正确"], constraints: ["仅隔离工作区"], title: "fixture" });
 		expect(result.status, JSON.stringify(result.body)).toBe(201);
 		if (!result.body || typeof result.body !== "object" || !("id" in result.body) || typeof result.body.id !== "string") throw new Error("missing task ID");
 		return result.body.id;
@@ -88,6 +88,8 @@ export function bridgeTests(fixture: () => { host: GuiClient; cwd: string; agent
 			for (const [model, reason] of [["missing/model", "不存在"], ["unconfigured/test", "凭据"]] as const) {
 				expect(await api.request("POST", "/bridge/v2/tasks", { ...input, model })).toMatchObject({ status: 400, body: { error: expect.stringContaining(reason) } });
 			}
+			expect((await api.request("GET", "/bridge/models")).body).toEqual(expect.arrayContaining([{ id: "gui-fixture/test", name: "test" }]));
+			expect((await api.request("POST", "/bridge/tasks", { ...input, thinking: "max" })).status).toBe(400);
 			expect(api.token.token).toMatch(/^[a-f0-9]{64}$/u);
 			for (const authorization of ["", "Bearer wrong", `Bearer ${"0".repeat(64)}`])
 				expect((await api.request("GET", "/bridge/tasks", undefined, { Authorization: authorization })).status).toBe(401);
@@ -228,8 +230,11 @@ export function bridgeTests(fixture: () => { host: GuiClient; cwd: string; agent
 		});
 		it("v2 裁决针对不可变交付，续跑保留会话和 FIFO 席位", async () => {
 			const { host, cwd, agentDir } = fixture(); await repository(cwd);
+			const file = path.join(agentDir, "models.json"), config = JSON.parse(await readFile(file, "utf8"));
+			for (const model of config.providers["gui-fixture"].models) model.reasoning = true;
+			await writeFile(file, JSON.stringify(config));
 			saveProjectModel(cwd, { model: { provider: "gui-fixture", id: "second" } });
-			const api = await openBridge(host.host, agentDir), id = await api.submit(cwd), second = await api.submit(cwd), third = await api.submit(cwd);
+			const api = await openBridge(host.host, agentDir), id = await api.submit(cwd, "second", "medium"), second = await api.submit(cwd), third = await api.submit(cwd);
 			await api.wait(id, "stalled"); await git(cwd, "add", "output.txt"); await git(cwd, "commit", "-m", "result" + "x".repeat(400));
 			const route = `/bridge/v2/tasks/${id}`, send = (body: unknown) => api.request("POST", `${route}/send`, body);
 			await api.bridge.recordDelivery(id, delivery); const first = (await api.get(id)).delivery;
@@ -238,15 +243,17 @@ export function bridgeTests(fixture: () => { host: GuiClient; cwd: string; agent
 			expect((await api.request("GET", route)).body).not.toHaveProperty("sessionFile");
 			expect((await send({ text: "explain" })).status).toBe(204); await api.wait(id, "delivered");
 			expect((await api.get(id)).delivery).toEqual(first);
-			expect((await send({ verdict: "accepted", expectedDeliveryId: first?.id, model: "third", text: "continue" })).status).toBe(204);
+			expect((await send({ verdict: "accepted", expectedDeliveryId: first?.id, model: "third", thinking: "high", text: "continue" })).status).toBe(204);
 			await api.wait(id, "stalled"); await api.bridge.recordDelivery(id, delivery);
 			expect(host.host.sessions.get(id)?.execution?.runtime.session.model?.id).toBe("third");
 			expect(projectModel(cwd).model?.id).toBe("second");
-			expect((await api.get(id)).history[0]).toMatchObject({ model: "gui-fixture/second", nextModel: "gui-fixture/third" });
+			expect((await api.get(id)).history[0]).toMatchObject({ model: "gui-fixture/second", nextModel: "gui-fixture/third", thinking: "medium", nextThinking: "high", delivery: { model: "gui-fixture/second", thinking: "medium" } });
 			expect((await send({ verdict: "accepted", expectedDeliveryId: first?.id })).status).toBe(409);
 			const current = (await api.get(id)).delivery;
 			expect((await send({ verdict: "rejected", expectedDeliveryId: current?.id, text: "retry" })).status).toBe(204);
 			await api.wait(id, "stalled"); await api.bridge.recordDelivery(id, delivery);
+			expect((await api.get(id)).delivery).toMatchObject({ model: "gui-fixture/third", thinking: "high" });
+			expect(host.host.sessions.get(id)?.execution?.runtime.session.thinkingLevel).toBe("high");
 			expect((await api.get(id)).round).toBe(3); expect((await api.get(second)).state).toBe("queued");
 			expect((await send({ verdict: "accepted", expectedDeliveryId: (await api.get(id)).delivery?.id })).status).toBe(204);
 			expect((await api.get(id)).state).toBe("accepted"); await api.wait(second, "stalled"); expect((await api.get(third)).state).toBe("queued");
