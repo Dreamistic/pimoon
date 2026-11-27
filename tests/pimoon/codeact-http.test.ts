@@ -6,6 +6,8 @@ import * as undici from "undici/index.js";
 import { expect, it, vi } from "vitest";
 import { gzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
+import { HttpRequestError } from "../../src/harness/web-tools/fetch/http-error.ts";
+import { httpTelemetry } from "../../src/harness/web-tools/telemetry/http.ts";
 import { executeHttp } from "../../src/harness/web-tools/fetch/http-function.ts";
 import { loadWebToolsConfig } from "../../src/harness/web-tools/config.ts";
 import { createNetworkDispatcher } from "../../src/harness/web-tools/network/dispatcher.ts";
@@ -69,6 +71,23 @@ it("未授权内网与跨 origin 内网跳转被阻止，大小限制和超时�
 		const pending = executeHttp({ url: f.url + "/slow" }, { ...f.context, signal: controller.signal }, f.cwd, f.options);
 		controller.abort(); await expect(pending).rejects.toThrow("ABORTED");
 	} finally { await f.close(); }
+});
+it("HTTP 结构化失败不丢状态，投影不泄露 URL、响应预览或错误正文", async () => {
+ const f = await fixture((req,res) => {
+  if(req.url === "/private-404") { res.writeHead(404); res.end("private response preview"); }
+  else if(req.url === "/binary") { res.setHeader("Content-Type","application/octet-stream"); res.end("binary"); }
+  else { res.setHeader("Content-Type","text/plain"); res.end(Buffer.from([0xff])); }
+ });
+ try {
+  for(const [pathname, code, status] of [["/private-404","HTTP_ERROR",404],["/binary","UNSUPPORTED_CONTENT_TYPE",200],["/invalid","CONVERSION_FAILED",200]] as const){
+   const params={url:f.url+pathname};
+   const error:unknown=await executeHttp(params,f.context,f.cwd,f.options).then(()=>undefined,e=>e);
+   if(!(error instanceof HttpRequestError))throw new Error("expected typed HTTP failure");
+   expect(httpTelemetry.input(params)).toEqual({fields:{input_mode:"text"}});
+   expect(httpTelemetry.result(params,error.details)).toEqual({fields:{status:"failed",error_code:code,http_status:status}});
+   expect(error.details).not.toHaveProperty("response_preview");
+  }
+ } finally { await f.close(); }
 });
 it("HTTP 复用配置代理，不需要模型传 --proxy", async () => {
 	let requests = 0;

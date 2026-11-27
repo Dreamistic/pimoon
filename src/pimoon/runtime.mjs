@@ -1,7 +1,7 @@
 import { WorkerChannel } from './worker-channel.mjs';
-import { scheduleJobs, processFailure, PROCESS_CONCURRENCY } from './scheduler.mjs';
+import { scheduleJobs, PROCESS_CONCURRENCY } from './scheduler.mjs';
 import { SchedulingTrace } from './scheduling.ts';
-import { isProcessResult } from './codeact/process.ts';
+import { isProcessResult, processFailure } from './codeact/process-result.ts';
 import { rawReadText } from './codeact/read-result.ts';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -57,6 +57,7 @@ export class Runtime {
     const emit=(type,fields)=>{try{onEvent(type,fields);}catch{/* 遥测不能改变执行结果。 */}};
     const start=performance.now();let request,stopReason;const attachments=[],callCounts=new Map();
     const toolController=this.activeTools=new AbortController();
+    let incompleteSearches=0;
     let internalCalls=0,internalFailures=0,internalOutputChars=0,batches=0,batchJobs=0,batchCompleted=0,batchFailures=0,batchPeak=0,stateLossObserved=false;
     const stateLost=(reason)=>{
       if(stateLossObserved)return;
@@ -76,8 +77,8 @@ export class Runtime {
     signal?.addEventListener('abort',cancel,{once:true});
     const timeout=setTimeout(()=>abort('timeout'),this.timeoutMs);
     const invoke=async(name,args,batch,attachmentSink=attachments)=>{
-      const bridge=++internalCalls,bridgeId=randomUUID(),started=performance.now();let toolId,failed=true,chars=0;
-      const tags={bridge_call_id:bridgeId,bridge_index:bridge,tool:name,...batch};
+      const bridge=++internalCalls,bridgeId=randomUUID(),started=performance.now();let toolId,processErrorCode,failed=true,chars=0;
+      const tags={bridge_call_id:bridgeId,bridge_index:bridge,tool:name,...batch,...(name==='process_run'?{process_check:args.check}: {})};
       emit('bridge_tool_start',tags);
       try{
         if(stopReason||signal?.aborted)throw Error('Cancelled');
@@ -113,11 +114,20 @@ export class Runtime {
         const text=content.filter(c=>c.type==='text').map(c=>c.text).join('\n');
         failed=outcome.isError;chars=text.length;
         // 审批反馈可能使 SDK 撤销结构化文本；进程数据取执行器 details，反馈独立回传。
-        if(name==='process_run'&&!failed){
+        if(name==='process_run'){
           const result=isProcessResult(outcome.result.details)?outcome.result.details:outcome.result.structuredContent;
-          if(batch)failed=Boolean(processFailure(result,batch.process_check));
-          if(isProcessResult(result))return {...result,timeout:input.timeout??DEFAULT_PROCESS_TIMEOUT_SECONDS,feedback:content.slice(1).filter(c=>c.type==='text').map(c=>c.text).join('\n')};
-          failed=true;throw Error('Invalid process result; do not replay completed operations');
+          if(isProcessResult(result)){
+            const failure=processFailure(result,input.check??true);
+            // 只有原始失败结果仍可见时才交回 Python 还原异常；审批拒绝或被替换的错误正文不能从旧 details 恢复。
+            if(!failed || (failure && content[0]?.type==='text' && content[0].text===JSON.stringify(result))){
+              failed=Boolean(failure);
+              processErrorCode=failure?.error_code;
+              return {...result,timeout:input.timeout??DEFAULT_PROCESS_TIMEOUT_SECONDS,feedback:content.slice(1).filter(c=>c.type==='text').map(c=>c.text).join('\n')};
+            }
+          }else if(!failed){
+            failed=true;processErrorCode='PROCESS_RESULT_INVALID';
+            throw Object.assign(Error('Invalid process result; do not replay completed operations'),{code:processErrorCode});
+          }
         }
         if(failed){
           const detail=outcome.result.details;
@@ -130,13 +140,17 @@ export class Runtime {
           attachmentSink.push(...content.slice(1).filter(c=>c.type==='text'));
           return raw;
         }
-        if(tool.outputSchema&&outcome.result.structuredContent!==undefined)return outcome.result.structuredContent;
+        if(tool.outputSchema&&outcome.result.structuredContent!==undefined){
+          const value=outcome.result.structuredContent;
+          if((name==='grep'||name==='find')&&Array.isArray(value?.scope_errors)&&value.scope_errors.length)incompleteSearches++;
+          return value;
+        }
         return text;
       }finally{
         if(failed)internalFailures++;
         const count=callCounts.get(name==='process_run'?'subprocess.run':name)??{calls:0,errors:0};count.calls++;if(failed)count.errors++;callCounts.set(name==='process_run'?'subprocess.run':name,count);
         internalOutputChars+=chars;
-        emit('bridge_tool_end',{...tags,tool_call_id:toolId,outcome:failed?'tool_error':'success',output_text_chars:chars,elapsed_ms:performance.now()-started});
+        emit('bridge_tool_end',{...tags,...(processErrorCode?{error_code:processErrorCode}:{}),tool_call_id:toolId,outcome:failed?'tool_error':'success',output_text_chars:chars,elapsed_ms:performance.now()-started});
       }
     };
     try{
@@ -162,9 +176,9 @@ export class Runtime {
         if(frame.op===OP.DONE){
           const result=JSON.parse(frame.data);
           const summary=!result.output&&internalCalls?'\ncalls: '+[...callCounts].map(([name,count])=>`${name}=${count.calls}${count.errors?`(errors=${count.errors})`:''}`).join(' '):'';
-          const text=`${result.ok?(result.tool_failures.length?'partial_failure':'ok'):'error'}${result.output?'\n'+result.output:summary}${result.error?'\n'+result.error:''}${result.tool_failures.length?'\ntool_failures: '+JSON.stringify(result.tool_failures):''}${!result.output_complete?'\nOutput retention incomplete.':''}`;
+          const text=`${result.ok?(result.tool_failures.length?'partial_failure':'ok'):'error'}${result.output?'\n'+result.output:summary}${result.error?'\n'+result.error:''}${result.tool_failures.length?'\ntool_failures: '+JSON.stringify(result.tool_failures):''}${incompleteSearches?`\nPartial search coverage (${incompleteSearches} calls); check scope_errors before exhaustive claims.`:''}${!result.output_complete?'\nOutput retention incomplete.':''}`;
           Object.assign(this.lastMetrics,result.metrics,{ok:result.ok,outcome:result.ok?(result.tool_failures.length?'tool_partial_failure':'success'):'python_error',metrics_complete:true,
-            output_complete:result.output_complete,output_chars:result.output_chars,model_returned_text_chars:text.length+attachments.filter(c=>c.type==='text').reduce((sum,c)=>sum+c.text.length,0),tool_failure_count:result.tool_failures.length});
+            incomplete_search_calls:incompleteSearches,output_complete:result.output_complete,output_chars:result.output_chars,model_returned_text_chars:text.length+attachments.filter(c=>c.type==='text').reduce((sum,c)=>sum+c.text.length,0),tool_failure_count:result.tool_failures.length});
           return {content:[{type:'text',text},...attachments],isError:!result.ok,details:{runtime:'python',metrics:this.lastMetrics,scheduling:this.lastScheduling=scheduling.finish(false)}};
         }
         if(frame.op!==OP.CALL)throw Error('Unexpected runtime frame');
@@ -182,7 +196,7 @@ export class Runtime {
             try{
               value=await scheduleJobs(message.jobs,(name,args,index)=>{
                 const blocks=[];media[index]=blocks;
-                return invoke(name,args,{schedule_id:scheduleId,schedule_index:index,process_check:message.jobs[index].check},blocks);
+                return invoke(name,args,{schedule_id:scheduleId,schedule_index:index},blocks);
               },()=>Boolean(stopReason||signal?.aborted),(stage,index,row)=>{
                 if(group!==undefined)scheduling.observe(group,stage,index,row?.ok);
                 if(stage==='start'){active++;peak=Math.max(peak,active);}else{active--;completed++;}

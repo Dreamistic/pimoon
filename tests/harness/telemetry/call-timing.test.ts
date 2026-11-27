@@ -24,7 +24,7 @@ it("审批状态按调用关联，拒绝与中断不伪造进程执行，重复�
 	const end = (id: string, executed: boolean) => handlers.get("tool_execution_end")?.({
 		type: "tool_execution_end", toolCallId: id, toolName: "process_run", isError: !executed,
 		...(executed ? { durationMs: 25 } : {}),
-		result: { content: [{ type: "text", text: "PRIVATE_OUTPUT" }], ...(executed ? { details: { duration_ms: 24.5 } } : {}) },
+		result: { content: [{ type: "text", text: "PRIVATE_OUTPUT" }], ...(executed ? { details: { duration_ms: 24.5, status: "exited", exit_code: 7, stdout: "PRIVATE_OUTPUT", stderr: "", truncated: false } } : {}) },
 	});
 	try {
 		await start("ok"); now = 10; approval("ok"); now = 15; approval("ok");
@@ -35,7 +35,7 @@ it("审批状态按调用关联，拒绝与中断不伪造进程执行，重复�
 		await start("cancelled"); now = 150; approval("cancelled"); now = 170; await end("cancelled", false);
 		await start("no-approval"); now = 180; await end("no-approval", false);
 		const calls = service?.snapshot().records.filter(record => record.type === "call");
-		expect(calls?.[0]).toMatchObject({ duration_ms: 25, fields: { wall_ms: 140, approval_wait_ms: 100, approval_wait_complete: true, process_duration_ms: 24.5 } });
+		expect(calls?.[0]).toMatchObject({ duration_ms: 25, fields: { wall_ms: 140, approval_wait_ms: 100, approval_wait_complete: true, process_duration_ms: 24.5, process_status: "exited", process_exit_code: 7, process_decode_error: false } });
 		expect(calls?.[1]).toMatchObject({ fields: { wall_ms: 30, approval_wait_ms: 20, approval_wait_complete: false } });
 		expect(calls?.[1]).not.toHaveProperty("duration_ms");
 		expect(calls?.[1]?.fields).not.toHaveProperty("process_duration_ms");

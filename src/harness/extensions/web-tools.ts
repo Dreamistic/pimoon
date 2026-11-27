@@ -3,6 +3,8 @@ import { Type } from "typebox";
 
 import { createToolRegistrar, type ToolTelemetrySink } from "../register-tool.ts";
 import { READ_RANGE_PATTERN } from "../content-ranges.ts";
+import { HttpRequestError } from "../web-tools/fetch/http-error.ts";
+import { httpTelemetry } from "../web-tools/telemetry/http.ts";
 import { webFetchTelemetry } from "../web-tools/telemetry/webfetch.ts";
 import { webSearchTelemetry } from "../web-tools/telemetry/websearch.ts";
 import {
@@ -170,21 +172,30 @@ export default function webTools(pi: ExtensionAPI, telemetry?: ToolTelemetrySink
 		telemetry: webFetchTelemetry,
 	});
 
-	pi.registerTool({
-		name: "http", label: "HTTP", defaultActive: true,
-		description: "GET raw HTTP(S) without curl. mode text (UTF-8), probe (stream and discard body), download (stream to a new file; default 128 MiB, webfetch.download.response_bytes). Returns status/url/content_type/bytes/headers_ms/total_ms/speed_bytes_per_second. timeout seconds; proxy follows app settings. No DNS/TLS phase metrics. Existing files are never overwritten.",
-		parameters: Type.Object({
-			url: Type.String({ minLength: 1, maxLength: 8192 }),
-			mode: Type.Optional(Type.Enum(["text", "probe", "download"], { type: "string" })),
-			path: Type.Optional(Type.String({ minLength: 1 })),
-			timeout: Type.Optional(Type.Number({ exclusiveMinimum: 0, maximum: 1800 })),
-		}, { additionalProperties: false }),
-		outputSchema: Type.Object({ status: Type.Integer(), url: Type.String(), content_type: Type.Union([Type.String(), Type.Null()]), bytes: Type.Integer(),
-			headers_ms: Type.Number(), total_ms: Type.Number(), speed_bytes_per_second: Type.Number(), body: Type.Optional(Type.String()), path: Type.Optional(Type.String()) }),
-		async execute(toolCallId, params, signal, _update, ctx) {
-			const grant = readPrivateNetworkGrant(params);
-			const result = await (await getRuntime()).http(params, { toolCallId, ...(signal ? { signal } : {}), ...(grant ? { privateNetworkGrant: grant } : {}) }, ctx.cwd);
-			return { content: [{ type: "text", text: JSON.stringify(result) }], details: result, structuredContent: { ...result } };
+	registerTool({
+		repair: false,
+		telemetry: httpTelemetry,
+		tool: {
+			name: "http", label: "HTTP", defaultActive: true,
+			description: "GET raw HTTP(S) without curl. mode text (UTF-8), probe (stream and discard body), download (stream to a new file; default 128 MiB, webfetch.download.response_bytes). Returns status/url/content_type/bytes/headers_ms/total_ms/speed_bytes_per_second. timeout seconds; proxy follows app settings. No DNS/TLS phase metrics. Existing files are never overwritten.",
+			parameters: Type.Object({
+				url: Type.String({ minLength: 1, maxLength: 8192 }),
+				mode: Type.Optional(Type.Enum(["text", "probe", "download"], { type: "string" })),
+				path: Type.Optional(Type.String({ minLength: 1 })),
+				timeout: Type.Optional(Type.Number({ exclusiveMinimum: 0, maximum: 1800 })),
+			}, { additionalProperties: false }),
+			outputSchema: Type.Object({ status: Type.Integer(), url: Type.String(), content_type: Type.Union([Type.String(), Type.Null()]), bytes: Type.Integer(),
+				headers_ms: Type.Number(), total_ms: Type.Number(), speed_bytes_per_second: Type.Number(), body: Type.Optional(Type.String()), path: Type.Optional(Type.String()) }),
+			async execute(toolCallId, params, signal, _update, ctx) {
+				const grant = readPrivateNetworkGrant(params);
+				try {
+					const result = await (await getRuntime()).http(params, { toolCallId, ...(signal ? { signal } : {}), ...(grant ? { privateNetworkGrant: grant } : {}) }, ctx.cwd);
+					return { content: [{ type: "text", text: JSON.stringify(result) }], details: result, structuredContent: { ...result } };
+				} catch (error) {
+					if (!(error instanceof HttpRequestError)) throw error;
+					return { content: [{ type: "text", text: error.message }], isError: true, details: error.details };
+				}
+			},
 		},
 	});
 

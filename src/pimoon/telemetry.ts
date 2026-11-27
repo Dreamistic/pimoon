@@ -8,7 +8,7 @@ import { getAssistantPerformance } from "../harness/message-performance/types.ts
 import packageInfo from "../../package.json" with { type: "json" };
 import type { CodeActMessage } from "./codeact/transcript.ts";
 import { APPROVAL_STATUS_CHANNEL, isApprovalStatusEvent } from "../harness/approval/events.ts";
-import { CallTiming, processDuration } from "../harness/telemetry/call-timing.ts";
+import { CallTiming, processFacts } from "../harness/telemetry/call-timing.ts";
 import { estimateRequestTokens, estimateResponseTokens, textTokens } from "./token-accounting.ts";
 import { responseUsageStatus } from "./usage-status.ts";
 
@@ -121,7 +121,7 @@ export function pimoonTelemetry(pi: ExtensionAPI): void {
 		const text = result.content.filter(part => part.type === "text").map(part => part.text).join("\n");
 		record("tool_end", { ...(start?.trace ?? labels(ctx)), tool_call_id: event.toolCallId, parent_tool_call_id: event.parentToolCallId,
 			tool: event.toolName, is_error: event.isError, elapsed_ms: timing?.wall_ms ?? null, ...timing,
-			execution_ms: event.durationMs, process_duration_ms: processDuration(event.toolName, result.details),
+			execution_ms: event.durationMs, ...processFacts(event.toolName, result.details),
 			output: fingerprint(event.result.content), output_text: fingerprint(text), returned_text_tokens: textTokens(text), token_method: "o200k_base" });
 	});
 	pi.on("agent_settled", (event, ctx) => {

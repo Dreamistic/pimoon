@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import which from "which";
+import type { ProcessResult } from "./process-result.ts";
 import { decodeOutput, outputDecoder } from "./process-output.ts";
 import { DEFAULT_PROCESS_TIMEOUT_SECONDS } from "./process-budget.ts";
 
@@ -16,28 +17,6 @@ export interface ProcessInput {
 	fallback_encoding?: string;
 	discard_stdout?: boolean;
 	discard_stderr?: boolean;
-}
-export interface ProcessResult {
-	exit_code: number | null;
-	status: "exited" | "cancelled" | "timeout" | "spawn_error";
-	stdout: string;
-	stderr: string;
-	truncated: boolean;
-	duration_ms: number;
-	decode_error?: string;
-	stdout_base64?: string;
-	stderr_base64?: string;
-}
-export function isProcessResult(value: unknown): value is ProcessResult {
- return typeof value === "object" && value !== null
-  && "status" in value && ["exited", "cancelled", "timeout", "spawn_error"].some(status => status === value.status)
-  && "exit_code" in value && (value.exit_code === null || typeof value.exit_code === "number" && Number.isInteger(value.exit_code))
-  && "stdout" in value && typeof value.stdout === "string" && "stderr" in value && typeof value.stderr === "string"
-  && "truncated" in value && typeof value.truncated === "boolean"
-  && "duration_ms" in value && typeof value.duration_ms === "number" && Number.isFinite(value.duration_ms)
-  && (!("decode_error" in value) || typeof value.decode_error === "string"
-    && "stdout_base64" in value && typeof value.stdout_base64 === "string"
-    && "stderr_base64" in value && typeof value.stderr_base64 === "string");
 }
 const OUTPUT_BYTES = 65_536;
 

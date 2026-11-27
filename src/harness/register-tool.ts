@@ -15,7 +15,7 @@ const PREFERRED_STRICT_SAMPLING = {
 interface RegisterToolOptions<TParams extends TSchema, TDetails, TState> {
 	tool: RepairableToolDefinition<TParams, TDetails, TState>;
 	telemetry?: ToolTelemetry<ToolArguments<TParams>, TDetails>;
-	repair?: RepairSpecHints;
+	repair?: RepairSpecHints | false;
 }
 
 export type ToolTelemetrySink = Pick<TelemetryService, "registerTool" | "prepared">;
@@ -25,7 +25,7 @@ export function createToolRegistrar(pi: Pick<ExtensionAPI, "registerTool">, tele
 	return function registerTool<TParams extends TSchema, TDetails = unknown, TState = unknown>(
 		options: RegisterToolOptions<TParams, TDetails, TState>,
 	): void {
-		const prepared = repairableTool({
+		const prepared = options.repair === false ? options.tool : repairableTool({
 			...options.tool,
 			constrainedSampling: options.tool.constrainedSampling ?? PREFERRED_STRICT_SAMPLING,
 		}, options.repair, telemetry === undefined ? undefined : {

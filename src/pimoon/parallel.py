@@ -47,9 +47,7 @@ class Parallel:
             if name == "process_run":
                 args, options = self.prepare_process(**args)
                 process_options[index] = options
-                prepared.append({"name": name, "args": args, "check": options["check"]})
-            else:
-                prepared.append({"name": name, "args": args})
+            prepared.append({"name": name, "args": args})
         # 一次验证整个参数快照；无效后项不导致前项被提前派发。
         json.dumps(prepared, allow_nan=False)
         if not prepared:

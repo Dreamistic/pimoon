@@ -77,6 +77,15 @@ it("私网必须获得授权，授权后的查找返回原文，非法 URL 标�
 	expect((await execute("webfetch", { url: "not-a-url" })).isError).toBe(true);
 });
 
+it("HTTP 保留参数身份用于授权；已知失败以错误详情返回而非成功结构", async () => {
+ const blocked=await execute("http", {url:`${origin}/text`});
+ expect(blocked).toMatchObject({isError:true,details:{status:"failed",error:{code:"BLOCKED_ADDRESS"}}});
+ const binary=await execute("http",approved("/image"));
+ expect(binary).toMatchObject({isError:true,details:{http_status:200,error:{code:"UNSUPPORTED_CONTENT_TYPE"}}});
+ expect(binary.structuredContent).toBeUndefined();
+ expect((await execute("http",approved("/text"))).structuredContent).toMatchObject({status:200,body:"Alpha needle Ω\n"});
+});
+
 it.each([false, true])("图片按模型能力返回，PDF 页码与页面图片对应：%s", async (vision) => {
 	const image = await execute("webfetch", approved("/image"), vision);
 	expect(image.content.filter((block) => block.type === "image")).toHaveLength(vision ? 1 : 0);

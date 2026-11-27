@@ -19,8 +19,8 @@ async function fixture(run,timeoutMs=7000){
  const context={tools:[tool],executeTool:async(_name,input,{signal})=>{
   calls.push(input);
   const result=await runProcess(input,cwd,signal);
-  const isError=input.check!==false&&(result.status!=='exited'||result.exit_code!==0);
-  return{isError,result:{content:[{type:'text',text:JSON.stringify(result)}],...(isError?{}:{structuredContent:result})}};
+  const isError=result.status!=='exited'||Boolean(result.decode_error)||(input.check!==false&&result.exit_code!==0);
+  return{isError,result:{details:result,content:[{type:'text',text:JSON.stringify(result)}],...(isError?{}:{structuredContent:result})}};
  }};
  try{await runtime.ready;await run({runtime,cwd,context,calls});}
  finally{runtime.close();}
@@ -62,9 +62,22 @@ test(`同一 parallel 混合原文读取和进程，别名复用仍受禁用检�
 test('并发进程保留 env 替换、cwd、反馈和 UTF-8，启动失败可收集',()=>fixture(async({runtime,cwd,context})=>{
  await fs.mkdir(path.join(cwd,'nested'));
  const args=JSON.stringify(job('console.log(JSON.stringify({mark:process.env.MARK,home:process.env.PIMOON_HOME,cwd:require("node:path").basename(process.cwd())}));console.error("诊断😀")').argv);
- const annotated={...context,executeTool:async(...args)=>{const outcome=await context.executeTool(...args);const data=outcome.result.structuredContent;return {...outcome,result:{content:[...outcome.result.content,{type:'text',text:'approval note'}],details:data}};}};
+ const annotated={...context,executeTool:async(...args)=>{const outcome=await context.executeTool(...args);const data=outcome.result.details;return {...outcome,result:{content:[...outcome.result.content,{type:'text',text:'approval note'}],details:data}};}};
  const result=await runtime.run(`results=parallel([(subprocess.run,{"args":${args},"cwd":"nested","env":{"MARK":"isolated"},"capture_output":True,"text":True,"check":True})])\nassert json.loads(results[0].stdout)=={"mark":"isolated","cwd":"nested"}\nassert results[0].stderr.strip()=="诊断😀"\nrows=parallel([(subprocess.run,{"args":["missing-pimoon-executable"]})],errors="collect")\nassert rows[0]["error_code"]=="PROCESS_SPAWN_ERROR"`,annotated);
  assert.equal(result.isError,false,result.content[0].text);assert.match(result.content[0].text,/approval note/);assert.equal(result.details.metrics.tool_failure_count,1);
+}));
+
+
+test('宿主替换错误正文时不能恢复旧进程详情或再次执行',()=>fixture(async({runtime,context,calls})=>{
+ const redacted={...context,executeTool:async(...args)=>{
+  const outcome=await context.executeTool(...args);
+  return {...outcome,isError:true,result:{...outcome.result,content:[{type:'text',text:'blocked by policy'}]}};
+ }};
+ const events=[];
+ const result=await runtime.run('subprocess.run(["missing-pimoon-executable"])',redacted,undefined,1,(type,fields)=>events.push({type,...fields}));
+ assert.equal(calls.length,1);assert.equal(result.isError,true);
+ assert.match(result.content[0].text,/ToolError: blocked by policy/);assert.doesNotMatch(result.content[0].text,/OSError:|ENOENT/);
+ assert.equal(events.find(e=>e.type==='bridge_tool_end').outcome,'tool_error');
 }));
 
 test('check=False 非零退出仍返回结果；超时失败不重启 Python',()=>fixture(async({runtime,context})=>{

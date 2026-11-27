@@ -54,6 +54,25 @@ it("标准 subprocess 经过真实 SDK，超时不丢变量，依赖链按顺序
   for(const request of f.server.requests){expect(request.tools?.map(tool=>tool.function.name)).toEqual(["execute"]);const text=JSON.stringify(request.tools);expect(text).toContain("subprocess.run");expect(text).not.toContain("process_run(");expect(text).not.toContain("batch(");}
  }finally{await f.close();}
 });
+it("缺失程序与非零退出在 SDK、桥接和 Python 串并行结果中一致",async()=>{
+ const missing='["missing-pimoon-sdk-test-executable"]';
+ const nonzero=JSON.stringify(job("process.exit(7)").argv);
+ const f=await fixture([`try:\n subprocess.run(${missing})\nexcept OSError:\n pass\nelse:\n raise AssertionError("spawn should fail")\nassert subprocess.run(${nonzero}).returncode==7\ntry:\n subprocess.run(${nonzero},check=True)\nexcept subprocess.CalledProcessError as e:\n assert e.returncode==7\nelse:\n raise AssertionError("check should fail")`,
+ `rows=parallel([(subprocess.run,{"args":${missing}}),(subprocess.run,{"args":${nonzero}}),(subprocess.run,{"args":${nonzero},"check":True})],errors="collect")\nassert rows[0]["error_code"]=="PROCESS_SPAWN_ERROR" and rows[1]["value"].returncode==7 and rows[2]["error_code"]=="PROCESS_EXIT"`]);
+ try{
+  const ended:boolean[]=[];
+  f.session.subscribe(e=>{if(e.type==="tool_execution_end"&&e.toolName==="process_run")ended.push(e.isError);});
+  await f.session.bindExtensions({mode:"print",onError:({error})=>{throw new Error(error);}});
+  await f.session.prompt("Compare process outcomes.");
+  const results=f.session.messages.filter(isExecutionResult);
+  expect(results.map(r=>r.isError)).toEqual([false,false]);
+  expect(results.map(r=>executionMetrics(r).internal_tool_failures)).toEqual([2,2]);
+  expect(results.map(r=>r.nestedCalls?.calls.map(c=>c.status))).toEqual([["error","ok","error"],["error","ok","error"]]);
+  expect(ended.slice(0,3)).toEqual([true,false,true]);
+  expect(ended.slice(3).sort()).toEqual([false,true,true]);
+ }finally{await f.close();}
+});
+
 it("统一 parallel 经真实 SDK 并发进程，结果与调度投影一致",async()=>{
  const commands=[0,1,2].map(i=>({args:job(`setTimeout(()=>console.log(${i}),150)`).argv,check:true,capture_output:true,text:true}));
  const code=`values=parallel([(subprocess.run,kw) for kw in json.loads(${JSON.stringify(JSON.stringify(commands))})])\nassert [r.stdout.strip() for r in values]==["0","1","2"]`;

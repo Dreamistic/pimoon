@@ -4,6 +4,8 @@ import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import type { InlineExtension } from "@earendil-works/pi-coding-agent";
 import { fixture, action } from "./native-fixture.ts";
+import webTools from "../../src/harness/extensions/web-tools.ts";
+import { registerTelemetry, type TelemetryService } from "../../src/harness/telemetry/service.ts";
 import { executionMetrics } from "./native-result.ts";
 afterEach(() => vi.unstubAllEnvs());
 
@@ -26,6 +28,50 @@ ${errors === "collect" ? 'assert rows[0]["ok"] and not rows[1]["ok"]' : 'write(p
   expect(result?.nestedCalls?.calls.filter(call=>call.name === "read")).toHaveLength(2);
   await expect(fs.access(path.join(f.cwd,"never.txt"))).rejects.toThrow();
  } finally { await f.close(); }
+});
+
+it("HTTP 参数错误贯穿 Python ToolError、并发失败行和 run 遥测，不保存 URL",async()=>{
+ let service:TelemetryService|undefined;
+ const web:InlineExtension={name:"web-telemetry",factory(pi){service=registerTelemetry(pi);webTools(pi,service);}};
+ const code=`kw={"url":"PRIVATE_INVALID_URL"}
+try:
+ http(**kw)
+except ToolError as e:
+ assert e.code=="INVALID_URL"
+else:
+ raise AssertionError("invalid URL accepted")
+rows=parallel([(http,kw)],errors="collect")
+assert rows[0]["error_code"]=="INVALID_URL"`;
+ const f=await fixture([action(code),{text:"done"}],undefined,[web],undefined,["execute","http"]);
+ try {
+  await f.runtime.session.prompt("Check invalid HTTP requests.");
+  expect(f.results()[0]?.isError).toBe(false);
+  const calls=service?.snapshot().records.filter(r=>r.type==="call"&&r.tool==="http");
+  expect(calls).toHaveLength(2);
+  for(const r of calls??[])expect(r).toMatchObject({status:"error",error:{code:"INVALID_URL"},fields:{status:"failed",input_mode:"text",error_code:"INVALID_URL"}});
+  expect(JSON.stringify(calls)).not.toContain("PRIVATE_INVALID_URL");
+ } finally {await f.close();}
+});
+
+it("真实部分搜索仍返回有效命中；只打印命中数也保留覆盖提醒，下一块不继承",async()=>{
+ const f=await fixture([action(`kw={"path":["ok.txt","PRIVATE_MISSING"],"query":"needle"}
+s=grep(**kw)
+assert s["scope_errors"] and s["regions"]
+rows=parallel([(grep,kw)],errors="collect")
+assert rows[0]["ok"]
+print(len(s["regions"]))`),action(`s=grep(path=["ok.txt"],query="needle")
+print(len(s["regions"]))`),{text:"done"}],undefined,[],undefined,["execute","grep"]);
+ try {
+  await fs.writeFile(path.join(f.cwd,"ok.txt"),"needle\n");
+  await f.runtime.session.prompt("Check both scopes.");
+  const [partial,complete]=f.results();
+  expect(partial?.isError).toBe(false);
+  expect(executionMetrics(partial)).toMatchObject({incomplete_search_calls:2,outcome:"success",internal_tool_failures:0});
+  expect(JSON.stringify(partial?.content)).toContain("Partial search coverage (2 calls)");
+  expect(JSON.stringify(partial?.content)).not.toContain("PRIVATE_MISSING");
+  expect(executionMetrics(complete)).toMatchObject({incomplete_search_calls:0,outcome:"success"});
+  expect(JSON.stringify(complete?.content)).not.toContain("Partial search coverage");
+ } finally {await f.close();}
 });
 
 it("组后修改复用读取观测；断言失败阻止后续写入",async()=>{

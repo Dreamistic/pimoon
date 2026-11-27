@@ -43,7 +43,7 @@ def install(bridge, enabled, failed):
             raise ValueError("stdout/stderr support PIPE, DEVNULL or the default stream")
         if (stdout == subprocess.PIPE or stderr == subprocess.PIPE) and not (text or encoding is not None):
             raise ValueError("Captured process output requires text=True or encoding")
-        input_args = {"argv": list(args), "check": False}
+        input_args = {"argv": list(args), "check": check}
         if encoding is not None:
             input_args["encoding"] = encoding
         elif LOCAL_ENCODING:

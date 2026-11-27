@@ -26,7 +26,7 @@ import type {
 import type { JsonlTelemetryWriter as TelemetryWriter } from "./writer.ts";
 import { attachTelemetryService } from "./pi-adapter.ts";
 import type { ApprovalStatusEvent } from "../approval/events.ts";
-import { CallTiming, processDuration } from "./call-timing.ts";
+import { CallTiming, processFacts } from "./call-timing.ts";
 
 export type TelemetryPi = Pick<ExtensionAPI, "getAllTools" | "getThinkingLevel" | "on"> & Partial<Pick<ExtensionAPI, "events">>;
 
@@ -257,9 +257,8 @@ export class TelemetryService {
 		if (call.resultProjector !== undefined && !call.resultProjected && !event.isError) {
 			throw new Error(`Telemetry result was not observed before completion: ${call.tool}`);
 		}
-		const processMs = processDuration(event.toolName, event.result.details);
 		const facts = mergeFacts(call.inputFacts, call.resultFacts, { fields: {
-			...call.timing.finish(), ...(processMs === undefined ? {} : { process_duration_ms: processMs }),
+			...call.timing.finish(), ...processFacts(event.toolName, event.result.details),
 		} });
 		const ended = new Date();
 		const status = classify(event.isError, facts.fields);

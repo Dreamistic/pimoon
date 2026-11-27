@@ -53,6 +53,8 @@ r = subprocess.run(["powershell", "-NoProfile", "-Command",
 
 2026-11-08 移除程序名黑名单。定向验证：`codeact-process.test.ts`、`process-batch-sdk.test.ts`、`codeact-catalog.test.ts`、`process-budget.test.ts` 共 36 项通过、4 项跳过（未安装的可选程序及 Windows 下可能触发 WSL 的入口）；`node --test tests/pimoon/process-orchestration.test.mjs` 25 项通过；`tsc --noEmit` 通过。覆盖 PowerShell 管道、cmd、curl、显式批处理、SDK 串行/并发与审批拒绝，以及进程超时、取消、编码和状态保留回归。配置目录均隔离在 `.tmp/tests`，没有构建或切换桌面成品。
 
+进程调用的状态与外层 Python 块分开记录。`check=False` 只接受非零退出，不接受启动失败、超时或解码失败。捕获异常后块可以完成，嵌套进程仍标错；串行和 `parallel` 使用同一判定，不自动重放。遥测中的 `process_status` 表示进程事实，只有已退出且有退出码时才记录 `process_exit_code`。
+
 ## 替代 curl
 
 ```python
@@ -65,6 +67,8 @@ info = http(url=url, mode="probe", timeout=25)
 - 代理复用应用网络配置和桌面系统代理；统一处理超时、取消、DNS、逐跳重定向、响应大小和内网审批。不会读取浏览器或配置 Cookie。
 - 网页正文、图片、PDF 继续使用 `webfetch`；联网搜索使用 `websearch`。它们与原始 HTTP 的职责不同。
 
+已知 HTTP 请求失败保留 `ToolError.code`（并发收集时为 `error_code`）；HTTP 响应错误、TLS、超时、内容类型、大小限制与 UTF-8 转换失败可以区分。run 遥测投影只记录模式、状态、错误码或成功响应字节数，不记录 URL 和正文。审批拒绝或没有网络响应的错误不补造 HTTP 状态码。
+
 ## 输出、并发与状态
 
 - 最后一个非 `None` 顶层表达式自动展示，完整值保留在 `_`；赋值不自动展示。
@@ -75,6 +79,8 @@ info = http(url=url, mode="probe", timeout=25)
 - 结果按输入顺序返回 `{ok,value|error}`；一项失败不停止其他独立项，也不自动重试。检查全部结果后再执行依赖步骤；使用 `check=False` 时，`ok` 不代表程序成功，另查 `value.status` 和 `value.exit_code`。用户取消后不再派发排队项，正在运行的进程树按取消逻辑回收。
 - 图片原样附在执行结果中，不转成 Python 字符串。输出约 40k 字符；`_last_output` 最多保留 1 Mi 字符，并标记截断。
 - 同会话保留变量；关闭、取消、淘汰和重启不恢复内存，已完成写入不回滚，不自动重放。
+
+`grep` / `find` 部分搜索仍可返回有效命中。如果结构化结果含 `scope_errors`，即使只打印命中数，块末也会提示搜索范围不完整。`incomplete_search_calls` 计调用数而非缺失路径数；这个提醒不是整块失败，也不触发重试。
 
 ## 可恢复的上下文裁剪
 
