@@ -2,7 +2,7 @@
 
 Windows 桌面与其无界面子代理只向模型声明一个原生 `execute` 工具。其 `code` 参数进入持久 CPython；内部函数目录由启用能力的真实 schema 生成，不再分别声明为模型工具，也不解析正文中的 XML 执行块。
 
-参数为 `code`、`desc` 和可选 `confirm`。GUI 以 desc 为标题，真实状态和结果单独展示；confirm 仅澄清用户意图，不替代内部函数审批。无交互入口不执行需要确认的代码。正常 toolUse 终态后才执行；每轮只允许一个 execute，多个调用全部拒绝，不做客户端截流。旧文本 CodeAct 会话可阅读，但需新建会话才能继续执行，压缩旧历史不绕过此限制。原协议记录见[历史文本协议](../../codeact-protocol.md)。
+参数为 `code`、`desc` 和可选 `confirm`。GUI 以 desc 为标题，真实状态和结果单独展示；confirm 仅澄清用户意图，不替代内部函数审批。无交互入口不执行需要确认的代码。正常 toolUse 终态后才执行；每条模型响应只允许一个 execute；收到结果后可以继续下一块。同一响应的多个调用全部拒绝，不做客户端截流。旧文本 CodeAct 会话可阅读，但需新建会话才能继续执行，压缩旧历史不绕过此限制。原协议记录见[历史文本协议](../../codeact-protocol.md)。
 
 ## Python 与函数
 
@@ -17,15 +17,15 @@ rows = [json.loads(line) for line in Path("events.jsonl").read_text(encoding="ut
 
 `read(...)`、`grep(...)`、`edit(...)`、`webfetch(...)` 等是注入的函数，也可通过 `functions.read(...)` 调用。函数参数使用关键字；目录中的 `?` 表示省略，不是传 `None`。关闭 I/O 函数不关闭 Python。下一块执行前同步函数集合，保留其他变量；旧函数引用不能绕过当前权限。
 
-`read(path=...)` 的文本返回值是带 `<read>`、范围和上下文的展示结果，不是原始文件字符串，不能直接交给 JSON/CSV 解析器。`native_read(path)` 返回不带展示包装的 UTF-8 原文，限普通文件 4 MiB：
+`read(path=...)` 的文本返回值是带 `<read>`、范围和上下文的展示结果，不是原始文件字符串，不能直接交给 JSON/CSV 解析器。`read(path=..., mode="raw")` 返回完整 UTF-8 原文，仅支持普通文本文件，不接受行范围；上限 4 MiB 或更小的配置限制：
 
 ```python
-invoice = json.loads(native_read("invoice.json"))
+invoice = json.loads(read(path="invoice.json", mode="raw"))
 ```
 
-返回值语义由真实 output schema 进入函数目录。把展示结果当 JSON 解析时保留 `JSONDecodeError` 并附诊断，不自动剥标签、重读或重试；原文中的同名标签、Unicode 和换行不改写。原文读取仍受路径保护，也不替代修改已有文件前的 `read` 版本观测。
+返回值语义由真实 output schema 进入函数目录。把展示结果当 JSON 解析时保留 `JSONDecodeError` 并附诊断，不自动剥标签、重读或重试；原文中的同名标签、Unicode 和换行不改写。两种读取模式都受路径保护，也都为后继 `edit` / `write` 建立版本观测。
 
-普通本地文件读写和下载可以离开工作区；凭据、系统写入和应用安全配置仍受保护，网络及设备路径不能当作普通本地文件直接访问。已有文件通过 read 后的 write/edit 修改并检测版本冲突；原生 Python 只允许新建文件，不直接覆盖已有文件。原生删除、重命名和改权限需转为明确审批的 process_run 操作。这些检查不是强安全沙箱，也不是任意读取隐私文件的授权。
+普通本地文件读写和下载可以离开工作区；凭据、系统写入和应用安全配置仍受保护，网络及设备路径不能当作普通本地文件直接访问。已有文件通过 read 后的 write/edit 修改并检测版本冲突；原生 Python 只允许新建文件，不直接覆盖已有文件。原生删除、重命名和改权限需转为受控的 `subprocess.run` 并遵循审批。这些检查不是强安全沙箱，也不是任意读取隐私文件的授权。
 
 ## 审批继续
 
@@ -74,13 +74,36 @@ info = http(url=url, mode="probe", timeout=25)
 - 最后一个非 `None` 顶层表达式自动展示，完整值保留在 `_`；赋值不自动展示。
 - 未赋值调用最多展示八个短预览，完整值保留在 `_results`，直到下一个产生值的代码块；`print` 不重复回显其返回值。
 - 中间数据留在 Python，最终返回决策证据。`observe(value, fields=[...], limit=8)` 可投影表格。
-- `batch(name,jobs,limit=...)` 每批调用同一种已启用函数，每项是关键字参数字典，最多 256 项。read/find/grep/ls 默认 6、最多 16 并发；process_run 默认 2、最多 4 并发。进程逐项经过参数校验、审批和路径检查，显式 Shell 与其他程序使用相同通路。
+- `parallel([(函数, 参数字典), ...])` 显式派发独立任务，一组最多 256 项。启用的只读函数可混用，不固定读取槽数；每组进程最多两槽（含审批等待）。写入和 HTTP 下载不入组。
 - 只把已确认独立、无共享写入的任务放进同一批；生产者/消费者、安装后构建、同一项目的修改继续串行。重复测速或延迟采样也应串行，避免互相争抢带宽。不会自动识别或改写依赖图，不使用 Python 线程并发调用宿主代理。
-- 结果按输入顺序返回 `{ok,value|error}`；一项失败不停止其他独立项，也不自动重试。检查全部结果后再执行依赖步骤；使用 `check=False` 时，`ok` 不代表程序成功，另查 `value.status` 和 `value.exit_code`。用户取消后不再派发排队项，正在运行的进程树按取消逻辑回收。
+- 默认 `errors="raise"` 按输入顺序返回值；失败停止派发未开始项，已开始项收尾。`errors="collect"` 继续独立项，按序返回 `{ok, value?, error?, error_code?}`；依赖步骤前检查所需输入，不自动重试。进程的 `value` 成功时是 `CompletedProcess`；`check=False` 时看 `value.returncode`。用户取消后不再派发排队项，正在运行的进程树按取消逻辑回收。
 - 图片原样附在执行结果中，不转成 Python 字符串。输出约 40k 字符；`_last_output` 最多保留 1 Mi 字符，并标记截断。
 - 同会话保留变量；关闭、取消、淘汰和重启不恢复内存，已完成写入不回滚，不自动重放。
 
 `grep` / `find` 部分搜索仍可返回有效命中。如果结构化结果含 `scope_errors`，即使只打印命中数，块末也会提示搜索范围不完整。`incomplete_search_calls` 计调用数而非缺失路径数；这个提醒不是整块失败，也不触发重试。
+
+### 清单已确定时，在同一块收集证据
+
+如果任务是“按清单报告失败的检查及原因”，可以把全量报告留在 Python，不必先 `print(paths)` 等下一轮，也不必把每条通过记录交回模型。下例的清单条目相互独立，只有文件不存在是预期的未知情况：
+
+```python
+paths = json.loads(read(path="manifest.json", mode="raw"))["reports"]
+results = parallel([(read, {"path": p, "mode": "raw"}) for p in paths], errors="collect")
+failures, unknown = [], []
+for p, result in zip(paths, results):
+    if not result["ok"]:
+        if result.get("error_code") != "FILE_NOT_FOUND":
+            raise RuntimeError(result["error"])
+        unknown.append(p)
+        continue
+    for line, text in enumerate(result["value"].splitlines(), 1):
+        row = json.loads(text)
+        if row["status"] == "FAIL":
+            failures.append((p, line, row["id"], row["reason"]))
+{"failures": failures, "unknown": unknown}
+```
+
+这里的筛选规则是题目给的。若必须先读实现才能决定追哪个符号，就应停下来展示相关原文；若只是漏了一个已读取的字段，可从持久变量补取。需要确认**当前**文件状态时则要重新读取，不能用旧变量代替。见[任务级对照及反例](../../codeact-evidence-offline.md)。
 
 ## 可恢复的上下文裁剪
 
@@ -95,4 +118,4 @@ info = http(url=url, mode="probe", timeout=25)
 
 GUI 的执行容器来自源码元数据与自定义结果，不伪造原生工具消息。函数调用保留审批、取消、耗时与真实修改 diff。遥测分别统计 Python 执行与内部 I/O，批次记录并发峰值；`process_timeout_capped` 记录申请超时、有效超时和剩余预算，不记录命令参数。复盘使用 `scripts/pimoon-report.py`。执行成功不代表用户任务完成；内部结果不等于模型曝光，嵌套耗时不能相加。
 
-执行块闭合后，先给同一模型响应最多 250 ms 回收正常终态及完整 usage；窗口内失败或输出超限仍不执行。超时继续截流，未知/部分用量不补零、不当成完整费用。这个窗口可能增加最多 250 ms 等待及窗口内的生成，不无限等终态，也不发补账请求；旧记录中未返回的用量不能事后还原。消息与会话报告对缺失用量标明只含已报告部分，目录价格估算不是实际订阅账单。
+原生 execute 等待供应商返回成功工具调用终态，不在代码看似闭合时提前执行。未知/部分用量不补零、不发补账请求，旧记录里未返回的用量不能事后还原。消息与会话报告对缺失用量标明只含已报告部分，目录价格估算不是实际订阅账单。

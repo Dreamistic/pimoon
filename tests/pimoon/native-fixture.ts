@@ -6,22 +6,20 @@ import type { ToolResultMessage } from "@earendil-works/pi-ai";
 import { CodeAct } from "../../src/pimoon/codeact/session.ts";
 import type { ConfirmCodeAct } from "../../src/pimoon/codeact/confirmation.ts";
 import fileTools from "../../src/harness/extensions/file-tools.ts";
-import { startModelServer, type ModelResponse } from "../cli/model-server.ts";
+import { startModelServer, type ModelRequest, type ModelResponse } from "../cli/model-server.ts";
 import { createRuntimeResources } from "./runtime-resources.ts";
 
 export const action = (code: string, confirm?: string): ModelResponse => ({
     tool: "execute", args: { code, desc: "隔离验证", ...(confirm ? { confirm } : {}) },
 });
 export const marker = 'from pathlib import Path\nPath("marker.txt").write_text("once", encoding="utf-8")';
-export async function fixture(replies: ModelResponse[], confirm?: ConfirmCodeAct, guards: InlineExtension[] = [], reopen?: { root: string; sessionFile: string }, tools = ["execute", "write", "read"]) {
+export async function fixture(replies: ModelResponse[] | ((request: ModelRequest) => ModelResponse), confirm?: ConfirmCodeAct, guards: InlineExtension[] = [], reopen?: { root: string; sessionFile: string }, tools = ["execute", "write", "read"]) {
 	const base = path.resolve(".tmp/tests/native-codeact-candidate"); await fs.mkdir(base, { recursive: true });
 	const root = reopen?.root ?? await fs.mkdtemp(path.join(base, "case-"));
 	const cwd = path.join(root, "workspace"), agentDir = path.join(root, "agent");
 	await fs.mkdir(cwd, { recursive: true }); await fs.mkdir(agentDir, { recursive: true });
 	vi.stubEnv("PIMOON_RESOURCE_DIR", reopen ? path.join(root, "resources") : await createRuntimeResources(root));
-	const server = await startModelServer(() => {
-		return replies.shift() ?? { text: "done" };
-	});
+	const server = await startModelServer(typeof replies === "function" ? replies : () => replies.shift() ?? { text: "done" });
 	await fs.writeFile(path.join(agentDir, "settings.json"), JSON.stringify({ defaultProvider: "fixture", defaultModel: "test", retry: { enabled: false }, compaction: { enabled: false } }));
 	await fs.writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: { fixture: {
 		baseUrl: server.url, api: "openai-completions", apiKey: "fixture", models: [{ id: "test", name: "Fixture", reasoning: false, input: ["text"], contextWindow: 128000, maxTokens: 4096, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }],
