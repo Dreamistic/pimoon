@@ -4,9 +4,10 @@ import { pathToFileURL } from "node:url";
 import { getCurrentTools } from "@earendil-works/pi-ai";
 import { countTokens } from "gpt-tokenizer/encoding/o200k_base";
 import { ModelRuntime, SessionManager, createAgentSessionRuntime, createAgentSessionServices, createAgentSessionFromServices } from "@earendil-works/pi-coding-agent";
+import { teaching } from "../benchmark/evidence-teaching.mjs";
 import { scenarios } from "../benchmark/tool-scenarios.mjs";
 
-const [app, bundle, home, scenarioName, modelId, thinkingLevel, transport, promptMode] = process.argv.slice(2);
+const [app, bundle, home, scenarioName, modelId, thinkingLevel, transport, promptMode, lane] = process.argv.slice(2);
 let input = "";
 for await (const chunk of process.stdin) input += chunk;
 const { credential, catalog } = JSON.parse(input);
@@ -59,6 +60,12 @@ factories.push({ name: "stream-probe", factory(pi) {
 			if (payload.model !== model.id || !trace.accounting.input || trace.accounting.input.tool_definitions <= 0)
 				throw new Error("模型或工具计量不完整，拒绝无效对测");
 			const declarations = [...(payload.tools ?? []), ...(payload.input ?? []).flatMap(item => item.tools ?? [])];
+			if (lane) {
+				trace.teachingVerified = declarations.length === 1 && declarations[0].name === "execute"
+					&& typeof declarations[0].description === "string" && declarations[0].description.includes(teaching) === (lane === "evidence")
+					&& payload.model === modelId && trace.payload.effort === thinkingLevel;
+				if (!trace.teachingVerified) throw new Error("实际模型、推理档位或 execute 教学与实验臂不符");
+			}
 			if (native ? declarations.length !== 1 || declarations[0].name !== "execute" : codeAct ? trace.payload.tools !== 0 || !trace.payload.hasCodeAct : trace.payload.tools === 0)
 				throw new Error("实际工具协议与被测应用不符，拒绝无效对测");
 		}
@@ -77,7 +84,10 @@ let rootExecutionMs = 0, modelMs = 0, returnedToolTextTokens = 0;
 let requests = 0, executionErrors = 0, incompleteUsage = 0, runtime;
 const started = performance.now();
 let failure;
+const readPaths = new Set();
+let pathReads = 0;
 const observe = event => {
+	if (event.type === "tool_execution_start" && event.toolName === "read" && typeof event.args?.path === "string") { pathReads++; readPaths.add(event.args.path); }
 	if (event.type === "message_update" && event.assistantMessageEvent.partial.codeact) mark("codeOpenMs");
 	if (event.type === "tool_execution_start" && ["codeact", "execute"].includes(event.toolName)) mark("executionStartMs");
 	if (event.type === "message_end" && event.message.role === "assistant") mark("finishedMs");
@@ -134,6 +144,7 @@ try {
 	const timeout = setTimeout(() => { failure = "测试超时 180s"; void runtime.session.abort(); }, 180_000);
 	try { await runtime.session.prompt(scenario.prompt); } finally { clearTimeout(timeout); }
 	if (failure) throw new Error(failure);
+	if (lane && (!requestTraces.length || !requestTraces.every(t => t.teachingVerified))) throw new Error("缺少逐请求的教学/模型验证");
 	await scenario.verify(cwd);
 } catch (error) {
 	failure ??= error instanceof Error ? error.message : String(error);
@@ -147,6 +158,6 @@ for (const [start, end] of toolIntervals.sort((a, b) => a[0] - b[0])) { toolMs +
 const tokenAccounting = summarizeTokenAccounting(requestTraces.map(trace => trace.accounting));
 const result = { app, scenario: scenarioName, model: modelId, thinkingLevel, transport, promptMode, ok: !failure, failure, requests,
 	elapsedMs: Math.round(performance.now() - started), executionErrors, incompleteUsage, modelMs, rootExecutionMs, toolMs,
-	returnedToolTextTokens, tokenAccounting, usage, requestSizes, requestTraces: requestTraces.map(({ started: _started, ...trace }) => trace), events };
+	returnedToolTextTokens, pathReads, repeatedPathReads: pathReads - readPaths.size, tokenAccounting, usage, requestSizes, requestTraces: requestTraces.map(({ started: _started, ...trace }) => trace), events };
 await fs.writeFile(path.join(home, "transcript.json"), JSON.stringify({ messages, toolResults }, null, 2));
 console.log(JSON.stringify(result));

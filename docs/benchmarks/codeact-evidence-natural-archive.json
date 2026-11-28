@@ -1,0 +1,24 @@
+{
+  "fixtureSha256": "35df7edee82d1fc4a0e5af48eac926c69281edb68cd9d56abc64e3cd370c3d4a",
+  "manifestsWithoutResults": 1,
+  "rows": [
+    {"task":"locate","arm":"A","effort":"low","requests":5,"blocks":4,"reads":3,"rootTokens":179,"wallMs":24399,"readThenWrite":true},
+    {"task":"locate","arm":"A","effort":"medium","requests":5,"blocks":4,"reads":3,"rootTokens":365,"wallMs":17852,"readThenWrite":true},
+    {"task":"locate","arm":"B","effort":"low","requests":5,"blocks":4,"reads":3,"rootTokens":405,"wallMs":19170,"readThenWrite":true},
+    {"task":"locate","arm":"B","effort":"medium","requests":5,"blocks":4,"reads":3,"rootTokens":353,"wallMs":23426,"readThenWrite":true},
+    {"task":"locate","arm":"C","effort":"low","requests":6,"blocks":5,"reads":3,"rootTokens":679,"wallMs":25087,"readThenWrite":true},
+    {"task":"locate","arm":"C","effort":"medium","requests":5,"blocks":4,"reads":3,"rootTokens":210,"wallMs":26977,"readThenWrite":true},
+    {"task":"partial","arm":"A","effort":"low","requests":2,"blocks":1,"reads":2,"rootTokens":102,"wallMs":13454,"readThenWrite":false},
+    {"task":"partial","arm":"A","effort":"medium","requests":2,"blocks":1,"reads":2,"rootTokens":148,"wallMs":10922,"readThenWrite":false},
+    {"task":"partial","arm":"B","effort":"low","requests":3,"blocks":2,"reads":0,"rootTokens":153,"wallMs":15044,"readThenWrite":false},
+    {"task":"partial","arm":"B","effort":"medium","requests":2,"blocks":1,"reads":2,"rootTokens":102,"wallMs":12894,"readThenWrite":false},
+    {"task":"partial","arm":"C","effort":"low","requests":2,"blocks":1,"reads":0,"rootTokens":95,"wallMs":12759,"readThenWrite":false},
+    {"task":"partial","arm":"C","effort":"medium","requests":2,"blocks":1,"reads":2,"rootTokens":92,"wallMs":15509,"readThenWrite":false},
+    {"task":"tally","arm":"A","effort":"low","requests":3,"blocks":2,"reads":32,"rootTokens":172,"wallMs":14721,"readThenWrite":false},
+    {"task":"tally","arm":"A","effort":"medium","requests":3,"blocks":2,"reads":32,"rootTokens":209,"wallMs":17162,"readThenWrite":false},
+    {"task":"tally","arm":"B","effort":"low","requests":2,"blocks":1,"reads":0,"rootTokens":353,"wallMs":8272,"hypotheticalTokens":35,"readThenWrite":false},
+    {"task":"tally","arm":"B","effort":"medium","requests":3,"blocks":2,"reads":0,"rootTokens":556,"wallMs":20132,"hypotheticalTokens":238,"readThenWrite":false},
+    {"task":"tally","arm":"C","effort":"low","requests":2,"blocks":1,"reads":0,"rootTokens":353,"wallMs":10311,"hypotheticalTokens":35,"readThenWrite":false},
+    {"task":"tally","arm":"C","effort":"medium","requests":3,"blocks":2,"reads":0,"rootTokens":355,"wallMs":17179,"hypotheticalTokens":37,"readThenWrite":false}
+  ]
+}

@@ -32,4 +32,4 @@ $env:PIMOON_EVIDENCE_STUDY='1'
 try { node scripts/test-isolated.mjs node_modules/vitest/vitest.mjs run tests/pimoon/codeact-evidence-study.test.ts } finally { Remove-Item Env:PIMOON_EVIDENCE_STUDY }
 ```
 
-下一关应比较自然模型：冻结相同任务、模型和思考档位，只换教学，不在题面点名合块或筛选；加入必须根据源码含义决定下一处读取的保留题。预先约定逐题判分、请求数、补读、usage 完整性和总墙钟，保留失败尝试。旧版真实模型[数据流实验](codeact-dataflow-evaluation.md)中，条件批量编辑从五轮降到三轮，而简单定位仍是四轮、输入反而增加；旧版同时改了多个因素，不能充当本次自然模型对照。
+已有自然模型的归档复核、下一轮冻结题面与两臂运行命令见[自然模型证据研究](codeact-evidence-natural.md)。下一关应比较自然模型：冻结相同任务、模型和思考档位，只换教学，不在题面点名合块或筛选；加入必须根据源码含义决定下一处读取的保留题。预先约定逐题判分、请求数、补读、usage 完整性和总墙钟，保留失败尝试。旧版真实模型[数据流实验](codeact-dataflow-evaluation.md)中，条件批量编辑从五轮降到三轮，而简单定位仍是四轮、输入反而增加；旧版同时改了多个因素，不能充当本次自然模型对照。
