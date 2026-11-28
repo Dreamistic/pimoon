@@ -1,0 +1,23 @@
+{
+  "protocolCommit": "93717e6",
+  "model": "gpt-6.2-sol",
+  "thinking": "low",
+  "transport": "sse",
+  "teachingSha256": "e79e935e3233f708ddf89c48a2251f1fa452199caec5d681cd4be1f29a7d76c3",
+  "order": "execution",
+  "completeUsageRequests": 55,
+  "samples": [
+    {"round":1,"lane":"baseline","scenario":"overview","ok":true,"requests":4,"returnedToolTextTokens":3733,"pathReads":6,"repeatedPathReads":0,"executionErrors":1,"incompleteUsage":0,"elapsedMs":15516,"toolMs":194.898,"providerTokens":17976,"cachedTokens":9984,"outputTokens":350,"resultFileReads":0,"missingProbeErrors":1,"rootErrors":0},
+    {"round":1,"lane":"evidence","scenario":"overview","ok":true,"requests":4,"returnedToolTextTokens":3768,"pathReads":7,"repeatedPathReads":0,"executionErrors":1,"incompleteUsage":0,"elapsedMs":15321,"toolMs":226.646,"providerTokens":18171,"cachedTokens":9984,"outputTokens":379,"resultFileReads":1,"missingProbeErrors":1,"rootErrors":0},
+    {"round":1,"lane":"evidence","scenario":"evidence","ok":true,"requests":4,"returnedToolTextTokens":3830,"pathReads":7,"repeatedPathReads":0,"executionErrors":1,"incompleteUsage":0,"elapsedMs":16529,"toolMs":200.101,"providerTokens":18316,"cachedTokens":10240,"outputTokens":428,"resultFileReads":1,"missingProbeErrors":1,"rootErrors":0},
+    {"round":1,"lane":"baseline","scenario":"evidence","ok":true,"requests":4,"returnedToolTextTokens":3763,"pathReads":6,"repeatedPathReads":0,"executionErrors":1,"incompleteUsage":0,"elapsedMs":17268,"toolMs":465.3,"providerTokens":18180,"cachedTokens":10240,"outputTokens":440,"resultFileReads":0,"missingProbeErrors":1,"rootErrors":0},
+    {"round":1,"lane":"baseline","scenario":"routing","ok":true,"requests":5,"returnedToolTextTokens":280,"pathReads":3,"repeatedPathReads":0,"executionErrors":0,"incompleteUsage":0,"elapsedMs":16800,"toolMs":711.433,"providerTokens":13717,"cachedTokens":6656,"outputTokens":264,"resultFileReads":0,"missingProbeErrors":0,"rootErrors":0},
+    {"round":1,"lane":"evidence","scenario":"routing","ok":true,"requests":7,"returnedToolTextTokens":224,"pathReads":4,"repeatedPathReads":0,"executionErrors":0,"incompleteUsage":0,"elapsedMs":18329,"toolMs":614.623,"providerTokens":19240,"cachedTokens":15616,"outputTokens":332,"resultFileReads":1,"missingProbeErrors":0,"rootErrors":0},
+    {"round":2,"lane":"evidence","scenario":"overview","ok":true,"requests":4,"returnedToolTextTokens":698,"pathReads":6,"repeatedPathReads":0,"executionErrors":1,"incompleteUsage":0,"elapsedMs":15720,"toolMs":657.882,"providerTokens":12074,"cachedTokens":4096,"outputTokens":387,"resultFileReads":0,"missingProbeErrors":1,"rootErrors":0},
+    {"round":2,"lane":"baseline","scenario":"overview","ok":true,"requests":4,"returnedToolTextTokens":1954,"pathReads":6,"repeatedPathReads":0,"executionErrors":1,"incompleteUsage":0,"elapsedMs":15454,"toolMs":432.941,"providerTokens":14507,"cachedTokens":8192,"outputTokens":379,"resultFileReads":0,"missingProbeErrors":1,"rootErrors":0},
+    {"round":2,"lane":"baseline","scenario":"evidence","ok":true,"requests":4,"returnedToolTextTokens":597,"pathReads":6,"repeatedPathReads":0,"executionErrors":1,"incompleteUsage":0,"elapsedMs":16600,"toolMs":618.826,"providerTokens":11945,"cachedTokens":4352,"outputTokens":417,"resultFileReads":0,"missingProbeErrors":1,"rootErrors":0},
+    {"round":2,"lane":"evidence","scenario":"evidence","ok":true,"requests":4,"returnedToolTextTokens":696,"pathReads":7,"repeatedPathReads":0,"executionErrors":1,"incompleteUsage":0,"elapsedMs":17344,"toolMs":977.661,"providerTokens":12208,"cachedTokens":7424,"outputTokens":422,"resultFileReads":1,"missingProbeErrors":1,"rootErrors":0},
+    {"round":2,"lane":"evidence","scenario":"routing","ok":true,"requests":5,"returnedToolTextTokens":241,"pathReads":4,"repeatedPathReads":0,"executionErrors":0,"incompleteUsage":0,"elapsedMs":17267,"toolMs":406.564,"providerTokens":13650,"cachedTokens":6656,"outputTokens":286,"resultFileReads":1,"missingProbeErrors":0,"rootErrors":0},
+    {"round":2,"lane":"baseline","scenario":"routing","ok":true,"requests":6,"returnedToolTextTokens":212,"pathReads":3,"repeatedPathReads":0,"executionErrors":0,"incompleteUsage":0,"elapsedMs":21921,"toolMs":331.082,"providerTokens":16337,"cachedTokens":6656,"outputTokens":277,"resultFileReads":0,"missingProbeErrors":0,"rootErrors":0}
+  ]
+}
